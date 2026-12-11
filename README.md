@@ -1,8 +1,7 @@
 # Colab-Style Forms
 
-**Colab `# @param` forms for Jupyter notebooks in VS Code.** Sliders, dropdowns, switches, date, color and
-path pickers, LaTeX in form text, a live form panel with run timers, an outline, and run-all, while your notebook
-stays **plain, 100 % Colab-compatible code**.
+**Colab `# @param` forms for Jupyter notebooks in VS Code.** Edit sliders, dropdowns, switches, dates, colors
+and paths. The Forms panel groups controls by cell and shows LaTeX, run timers and an outline.
 
 ```python
 # @title Training config { run: "auto" }
@@ -13,19 +12,25 @@ optimizer = "adam"  # @param ["adam", "sgd", "rmsprop"]
 use_amp = True  # @param {type:"boolean"}
 ```
 
-As in Colab, every control **rewrites the value in the cell source**. Nothing is stored anywhere else, so the
-same `.ipynb` works in Colab, in plain Jupyter, with papermill, and in VS Code.
+Every control **rewrites the value in the cell source**. Your values travel with the notebook when you open
+it in Colab or Jupyter, or run it with papermill.
 
 ---
 
-
-![Colab-Style Forms: drag a slider, the code and the plot update](images/demo.gif)
+![Dragging a slider updates the notebook source and plot in the wave explorer demo](images/demo.gif)
 
 | Form panel | Smart filter | LaTeX and live timer |
 |---|---|---|
 | ![Form panel](images/panel.png) | ![Filter](images/filter.png) | ![LaTeX and timer](images/latex-timer.png) |
 
-[Watch the demo as MP4](images/demo.mp4) · Source: [github.com/MutfoJ/colab-style-forms](https://github.com/MutfoJ/colab-style-forms)
+[Watch the MP4](images/demo.mp4) · [Browse the source](https://github.com/MutfoJ/colab-style-forms)
+
+## Get started
+
+1. Install Colab-Style Forms and the [Jupyter extension](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter).
+2. Open a Python `.ipynb` in VS Code, or download [the showcase notebook](samples/showcase.ipynb).
+3. Open **Colab Forms** in the activity bar or choose **Forms → Open Forms Panel** in the notebook toolbar.
+4. Change a field and save the notebook. To run the example cells, select a Python kernel. The plot cells use NumPy and Matplotlib.
 
 ## Features
 
@@ -39,32 +44,7 @@ Open the **Colab Forms** icon in the activity bar.
 - **Double-click a parameter name** to jump to it in the code: the code is shown if it was hidden, the cursor
   lands on the name and the line flashes.
 - A cell with only a `# @title` shows as a slim title bar marked **code only**, as in Colab.
-- **LaTeX** in `# @markdown` text: `$x^2# Colab-Style Forms
-
-**Colab `# @param` forms for Jupyter notebooks in VS Code.** Sliders, dropdowns, switches, date, color and
-path pickers, LaTeX in form text, a live form panel with run timers, an outline, and run-all, while your notebook
-stays **plain, 100 % Colab-compatible code**.
-
-```python
-# @title Training config { run: "auto" }
-# @markdown ### Hyperparameters  ·  step size $\eta$
-learning_rate = 0.001  # @param {type:"number"}
-epochs = 20  # @param {type:"slider", min:1, max:100, step:1}
-optimizer = "adam"  # @param ["adam", "sgd", "rmsprop"]
-use_amp = True  # @param {type:"boolean"}
-```
-
-As in Colab, every control **rewrites the value in the cell source**. Nothing is stored anywhere else, so the
-same `.ipynb` works in Colab, in plain Jupyter, with papermill, and in VS Code.
-
----
-
-## Features
-
-### The Forms panel
-Open the **Colab Forms** icon in the activity bar.
-
-, `$\frac{1}{\gamma}$`, `\(…\)` and `\[…\]`, rendered with KaTeX.
+- **LaTeX** in `# @markdown` text supports `$x^2$`, `$$\frac{1}{\gamma}$$`, `\(…\)` and `\[…\]` with KaTeX.
 - Real controls: **sliders** with a linked number box and range scale, **switches**, **dropdowns** (with free
   input when `allow-input` is set), **number**, **date** and **text** fields, and Python **expression** fields.
 - Extra helpers chosen automatically, with no new syntax:
@@ -108,107 +88,7 @@ Open the **Colab Forms** icon in the activity bar.
 |---|---|
 | Title | `# @title My form` |
 | Title, runs on change | `# @title My form { run: "auto" }` |
-| Markdown | `# @markdown ### Section` · `**bold**` · lists · links · `$\LaTeX# Colab-Style Forms
-
-**Colab `# @param` forms for Jupyter notebooks in VS Code.** Sliders, dropdowns, switches, date, color and
-path pickers, LaTeX in form text, a live form panel with run timers, an outline, and run-all, while your notebook
-stays **plain, 100 % Colab-compatible code**.
-
-```python
-# @title Training config { run: "auto" }
-# @markdown ### Hyperparameters  ·  step size $\eta$
-learning_rate = 0.001  # @param {type:"number"}
-epochs = 20  # @param {type:"slider", min:1, max:100, step:1}
-optimizer = "adam"  # @param ["adam", "sgd", "rmsprop"]
-use_amp = True  # @param {type:"boolean"}
-```
-
-As in Colab, every control **rewrites the value in the cell source**. Nothing is stored anywhere else, so the
-same `.ipynb` works in Colab, in plain Jupyter, with papermill, and in VS Code.
-
----
-
-## Features
-
-### The Forms panel
-Open the **Colab Forms** icon in the activity bar.
-
-- One **card per form cell**, colored, foldable, with its title, an *auto-run* badge, and the run status: a
-  **live timer** while the cell runs (`[3] ⟳ 12.4 s`), then the last run (`[3] ✓ 1.2 s`).
-- An **eye** on every card shows whether the cell's code is visible (open eye) or hidden (crossed eye). Click it
-  to switch. **Double-click a card title** does the same.
-- **Double-click a parameter name** to jump to it in the code: the code is shown if it was hidden, the cursor
-  lands on the name and the line flashes.
-- A cell with only a `# @title` shows as a slim title bar marked **code only**, as in Colab.
-- **LaTeX** in `# @markdown` text: `$x^2# Colab-Style Forms
-
-**Colab `# @param` forms for Jupyter notebooks in VS Code.** Sliders, dropdowns, switches, date, color and
-path pickers, LaTeX in form text, a live form panel with run timers, an outline, and run-all, while your notebook
-stays **plain, 100 % Colab-compatible code**.
-
-```python
-# @title Training config { run: "auto" }
-# @markdown ### Hyperparameters  ·  step size $\eta$
-learning_rate = 0.001  # @param {type:"number"}
-epochs = 20  # @param {type:"slider", min:1, max:100, step:1}
-optimizer = "adam"  # @param ["adam", "sgd", "rmsprop"]
-use_amp = True  # @param {type:"boolean"}
-```
-
-As in Colab, every control **rewrites the value in the cell source**. Nothing is stored anywhere else, so the
-same `.ipynb` works in Colab, in plain Jupyter, with papermill, and in VS Code.
-
----
-
-## Features
-
-### The Forms panel
-Open the **Colab Forms** icon in the activity bar.
-
-, `$\frac{1}{\gamma}$`, `\(…\)` and `\[…\]`, rendered with KaTeX.
-- Real controls: **sliders** with a linked number box and range scale, **switches**, **dropdowns** (with free
-  input when `allow-input` is set), **number**, **date** and **text** fields, and Python **expression** fields.
-- Extra helpers chosen automatically, with no new syntax:
-  - a **color picker** for string values like `"#ff8800"` or names ending in `color`
-  - **Browse…** buttons for names ending in `_path`, `_file` (file) or `_dir`, `_folder` (folder)
-- **Two-way sync**: typing in the code updates the panel; changing the panel rewrites the code. Each change is
-  one undo step.
-- A **filter** behind the search button (or press `/`). Every word must match a form title, a parameter
-  name, a value or a kind (`slider`, `color`, `file`, `auto`, `hidden`, `warning`…). Matches are highlighted,
-  **Enter** jumps to the first one, **Esc** clears and closes.
-- **Jump chips** for every form (scroll them with the mouse wheel), and fold / unfold all.
-- Toolbar: **Run forms**, **Run all**, **Hide code**, **Show code**, insert field, settings.
-
-### In the notebook
-- **CodeLens** controls above each `# @param` line (click to edit) and **Run · Panel · Hide code** above the
-  title.
-- A bar under each form cell with its title and an eye toggle (**Hide code** / **Show code**).
-- **Colab-like inline form**: when a cell's code is hidden, its parameters appear as clickable chips under it
-  (`epochs: 20`, `◉ use_amp`).
-- A **Forms** menu in the notebook toolbar: open the panel, run all form cells, hide or show all code, insert a field.
-- **Squiggles** for broken annotations (`Missing value for "min"`) and values outside their range.
-- **Hovers** that explain each `# @param` and `# @title` line.
-
-### Navigation
-- The panel **follows the selected cell**, and clicking a card selects its cell in the notebook.
-- The **Outline** view (collapsed under the panel; click its header to open it) lists form cells and their
-  parameters with live values and a spinner while a cell runs. Click a parameter to jump to it in the code. It
-  follows the selection too.
-- Form titles show in **breadcrumbs** and the built-in **Outline**, like Colab's table of contents.
-
-### Writing forms
-- **Colab Forms: Insert Form Field…** (also in the cell's right-click menu) walks you through text, number, slider,
-  checkbox, date, dropdown, expression, title or markdown fields.
-- **Snippets**: type `@param-slider`, `@param-dropdown`, `@title`, `@markdown`, …
-
----
-
-## Syntax reference (Colab-compatible)
-
-| Field | Syntax |
-|---|---|
-| Title | `# @title My form` |
- |
+| Markdown | `# @markdown ### Section` · `**bold**` · lists · links · `$\LaTeX$` |
 | Text | `name = "Ada"  # @param {type:"string"}` |
 | Text with placeholder | `tag = ""  # @param {type:"string", placeholder:"optional"}` |
 | Number | `lr = 0.001  # @param {type:"number"}` |
@@ -273,14 +153,15 @@ VS Code doesn't tell extensions when a cell is folded or unfolded with its own c
 type in the unfolded code, the eye catches up. The eye button and the bar under the cell always stay in sync.
 
 **How is the live run timer measured?**
-VS Code doesn't report "cell started" to extensions directly, but the kernel stamps the run number `[n]` when
-a cell starts and the result when it ends; the timer counts in between. VS Code's own bar under each cell shows
-the same time.
+The panel starts counting when it receives the cell's run number from the kernel. When the run finishes,
+the final duration comes from the kernel's execution summary.
 
 **Which notebooks are supported?**
 Jupyter notebooks (`.ipynb`) opened in VS Code's notebook editor, with Python code cells.
 
 ---
+
+[Contributing and rebuilding the demo](https://github.com/MutfoJ/colab-style-forms/blob/main/CONTRIBUTING.md)
 
 *Colab-Style Forms is an independent project. It is not affiliated with, endorsed by or sponsored by Google.
 "Colab" is used only to describe compatibility with the Colaboratory form syntax.*

@@ -5,7 +5,7 @@
 ### Added
 - **Live run timer**: while a cell runs, its card counts up (`[7] ⟳ 12.4 s`) with a progress line, its jump chip
   pulses, and the Outline shows a spinner. The final time replaces it when the run ends.
-- **LaTeX in `# @markdown`**: `$…, `$…$`, `\(…\)` and `\[…\]`, rendered with KaTeX as MathML.
+- **LaTeX in `# @markdown`** using `$$…$$`, `$…$`, `\(…\)` and `\[…\]`, rendered with KaTeX as MathML.
   "costs $5 and $10" stays plain text.
 - **Double-click a parameter name** in the panel to jump to it in the code (shows hidden code, selects the name,
   flashes the line). Clicking a parameter in the Outline does the same.

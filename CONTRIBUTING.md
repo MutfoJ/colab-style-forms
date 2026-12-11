@@ -1,0 +1,46 @@
+# Contributing
+
+## Build and test
+
+Use Node.js 24 and open the repository folder in VS Code. Install the Jupyter extension for notebook testing.
+
+```sh
+npm ci
+npm test
+```
+
+Press **F5** to launch the Extension Development Host and open `samples/showcase.ipynb` in that window. Open
+**Colab Forms** in the activity bar. The form controls work before you select a kernel.
+
+- Change a field in the panel. Verify the cell source changes and the annotation stays intact. Save and reopen the notebook to check the value persists.
+- On the **Experiment setup** form, hide the code with the eye button. Double-click `data_dir` and check that its cell opens with the variable name selected.
+- Select a Python kernel and run **Slow job**. Check that the elapsed time increases during execution, then settles on the final duration when the cell finishes.
+- Run **Live wave explorer** with NumPy and Matplotlib installed in the kernel. Change the amplitude slider and check that the cell runs again and redraws its plot.
+
+The parser, value formatting and validation live in `src/core/`. VS Code notebook integration lives in `src/`,
+and the Forms panel client and styles live in `media/`.
+
+## Rebuild the demo media
+
+Install Python 3, Pillow, NumPy, Matplotlib, and FFmpeg. Use an installed Edge, Chrome or Chromium browser and
+put FFmpeg on your PATH.
+
+```sh
+npm run preview:model
+python dev/demo/make_plots.py
+python dev/demo/render.py
+```
+
+The renderer starts a temporary local server and writes the PNGs, GIF and MP4 to `images/`. The demo combines
+the Forms panel with a scripted notebook scene and prerendered plots. To step through the scene in a browser,
+run `python -m http.server 5179 --bind 127.0.0.1` from the repository root and visit
+`http://127.0.0.1:5179/dev/demo/scene.html?step=18`.
+
+## Build the VSIX
+
+```sh
+npm run package
+```
+
+The VSIX is written to the repository root. You can install it with **Extensions → Install from VSIX…** in VS
+Code or upload it through the publisher's [Visual Studio Marketplace dashboard](https://marketplace.visualstudio.com/manage).
