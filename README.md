@@ -25,7 +25,7 @@ same `.ipynb` works in Colab, in plain Jupyter, with papermill, and in VS Code.
 |---|---|---|
 | ![Form panel](images/panel.png) | ![Filter](images/filter.png) | ![LaTeX and timer](images/latex-timer.png) |
 
-[Watch the demo as MP4](images/demo.mp4) · Source: [github.com/ZeroInfinit12000/colab-style-forms](https://github.com/ZeroInfinit12000/colab-style-forms)
+[Watch the demo as MP4](images/demo.mp4) · Source: [github.com/MutfoJ/colab-style-forms](https://github.com/MutfoJ/colab-style-forms)
 
 ## Features
 
