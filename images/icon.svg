@@ -1,50 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#6366F1"/>
-      <stop offset="0.55" stop-color="#4F46E5"/>
-      <stop offset="1" stop-color="#6D28D9"/>
+      <stop offset="0" stop-color="#1C0958"/>
+      <stop offset="0.55" stop-color="#2B0D81"/>
+      <stop offset="1" stop-color="#4814CD"/>
     </linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </linearGradient>
-    <clipPath id="tile">
-      <rect x="8" y="8" width="240" height="240" rx="58"/>
-    </clipPath>
-    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#1E1B4B" flood-opacity="0.5"/>
-    </filter>
   </defs>
-
-  <!-- tile -->
-  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
-  <rect x="8" y="8" width="240" height="118" fill="url(#shine)" clip-path="url(#tile)"/>
-
-  <!-- form card -->
-  <g filter="url(#shadow)">
-    <rect x="42" y="48" width="172" height="162" rx="22" fill="#FFFFFF"/>
+  <rect x="17" y="18" width="222" height="220" rx="36" fill="url(#bg)"/>
+  <g fill="none" stroke="#FCF7E5" stroke-width="11" stroke-linecap="round">
+    <rect x="56" y="54" width="151" height="144" rx="22"/>
+    <path d="M37 99h19m-19 46h19" stroke-width="20"/>
+    <path d="M80 104h106m-106 49h106"/>
   </g>
-
-  <!-- title bar + run button -->
-  <rect x="62" y="68" width="78" height="13" rx="6.5" fill="#312E81"/>
-  <rect x="62" y="68" width="22" height="13" rx="6.5" fill="#6366F1"/>
-  <circle cx="190" cy="74.5" r="13" fill="#FEF3C7"/>
-  <path d="M185.5 67.5 L198 74.5 L185.5 81.5 Z" fill="#F59E0B"/>
-
-  <!-- slider 1 -->
-  <rect x="62" y="106" width="132" height="9" rx="4.5" fill="#E2E8F0"/>
-  <rect x="62" y="106" width="88" height="9" rx="4.5" fill="#F59E0B"/>
-  <circle cx="150" cy="110.5" r="11.5" fill="#FFFFFF" stroke="#F59E0B" stroke-width="5.5"/>
-
-  <!-- slider 2 -->
-  <rect x="62" y="140" width="132" height="9" rx="4.5" fill="#E2E8F0"/>
-  <rect x="62" y="140" width="50" height="9" rx="4.5" fill="#14B8A6"/>
-  <circle cx="112" cy="144.5" r="11.5" fill="#FFFFFF" stroke="#14B8A6" stroke-width="5.5"/>
-
-  <!-- switch + text field -->
-  <rect x="62" y="168" width="44" height="24" rx="12" fill="#EC4899"/>
-  <circle cx="94" cy="180" r="8" fill="#FFFFFF"/>
-  <rect x="118" y="171" width="76" height="18" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="2"/>
-  <rect x="126" y="178" width="34" height="4" rx="2" fill="#94A3B8"/>
+  <circle cx="159" cy="104" r="18.5" fill="#4FF4AE"/>
+  <circle cx="103" cy="153" r="18.5" fill="#FFB323"/>
 </svg>

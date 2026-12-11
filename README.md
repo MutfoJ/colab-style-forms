@@ -1,5 +1,7 @@
 # Colab-Style Forms
 
+<img src="media/icon.png" width="84" height="84" align="right" alt="Colab-Style Forms icon">
+
 **Colab `# @param` forms for Jupyter notebooks in VS Code.** Edit sliders, dropdowns, switches, dates, colors
 and paths. The Forms panel groups controls by cell and shows LaTeX, run timers and an outline.
 
