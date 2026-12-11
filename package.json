@@ -1,8 +1,8 @@
 {
   "name": "colab-style-forms",
   "displayName": "Colab-Style Forms",
-  "description": "Colab-compatible # @param forms for Jupyter notebooks, with sliders, dropdowns, and run timers. Dock Colab Forms on the right for side-by-side editing.",
-  "version": "0.3.0",
+  "description": "Colab-compatible # @param forms for Jupyter notebooks, with sliders, dropdowns, and run timers in the right-hand sidebar.",
+  "version": "0.3.1",
   "publisher": "DFV",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -11,7 +11,7 @@
     "theme": "dark"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "Notebooks",
@@ -44,6 +44,11 @@
   },
   "contributes": {
     "commands": [
+      {
+        "command": "colabForms.openDemo",
+        "title": "See Demo",
+        "category": "Colab Forms"
+      },
       {
         "command": "colabForms.showForm",
         "title": "Open Forms Panel",
@@ -321,8 +326,26 @@
         }
       ]
     },
+    "walkthroughs": [
+      {
+        "id": "colabForms.gettingStarted",
+        "title": "Get Started with Colab Forms",
+        "description": "Edit notebook parameters from a form and see how they change a plot.",
+        "steps": [
+          {
+            "id": "waveDemo",
+            "title": "Explore the live wave demo",
+            "description": "Open the showcase notebook and the Colab Forms tab in the Secondary Side Bar, alongside Chat. To redraw the wave as you change the amplitude, select a Python kernel with NumPy and Matplotlib.\n\n[See Demo](command:colabForms.openDemo)",
+            "media": {
+              "image": "media/icon.png",
+              "altText": "Colab Forms notebook icon"
+            }
+          }
+        ]
+      }
+    ],
     "viewsContainers": {
-      "activitybar": [
+      "secondarySidebar": [
         {
           "id": "colabForms",
           "title": "Colab Forms",

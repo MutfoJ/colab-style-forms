@@ -744,8 +744,8 @@
     const offset = top ? top.getBoundingClientRect().height : 0;
     const r = card.getBoundingClientRect();
     const visible = r.top >= offset && r.top < window.innerHeight - 40;
-    if (!visible || flash) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
     chipEl(uri)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    if (!visible || flash) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
     if (flash) {
       card.classList.remove('flash');
       void card.offsetWidth;

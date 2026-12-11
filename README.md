@@ -29,23 +29,24 @@ it in Colab or Jupyter, or run it with papermill.
 
 ## Get started
 
-1. Install Colab-Style Forms and the [Jupyter extension](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter).
-2. Open a Python `.ipynb` in VS Code, or download [the showcase notebook](samples/showcase.ipynb).
-3. Open **Colab Forms** in the activity bar or choose **Forms → Open Forms Panel** in the notebook toolbar.
+1. In VS Code 1.106 or later, install Colab-Style Forms and the [Jupyter extension](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter).
+2. Choose **See Demo** in the Getting Started walkthrough or run **Colab Forms: See Demo** from the Command Palette.
+   The command opens an editable showcase with a saved wave plot and the Forms panel. You can also open a Python
+   `.ipynb` in VS Code or download [the showcase notebook](samples/showcase.ipynb).
+3. Open **Colab Forms** in the Secondary Side Bar or choose **Forms → Open Forms Panel** in the notebook toolbar.
 4. Change a field and save the notebook. To run the example cells, select a Python kernel. The plot cells use NumPy and Matplotlib.
 
-### Recommended layout
+### Side-by-side layout
 
-Put **Colab Forms** in the **Secondary Side Bar** on the right so you can edit parameters while keeping the
-notebook, its outputs, and the Explorer in view. Right-click the **Colab Forms** icon and choose
-**Move To → Secondary Side Bar**. You can also show the sidebar via **View → Appearance → Secondary Side Bar**
-and drag the Colab Forms icon into it. VS Code remembers the layout across sessions.
+**Colab Forms** has its own tab beside Chat in the **Secondary Side Bar**, on the right in VS Code’s default
+layout. This keeps the notebook, its outputs, and Explorer in view. You can show the sidebar via
+**View → Appearance → Secondary Side Bar**. VS Code remembers any view moves you make.
 [VS Code layout guide](https://code.visualstudio.com/docs/configure/custom-layout#_secondary-side-bar)
 
 ## Features
 
 ### The Forms panel
-Open the **Colab Forms** icon in the activity bar.
+Open the **Colab Forms** tab in the Secondary Side Bar.
 
 - One **card per form cell**, colored, foldable, with its title, an *auto-run* badge, and the run status: a
   **live timer** while the cell runs (`[3] ⟳ 12.4 s`), then the last run (`[3] ✓ 1.2 s`).

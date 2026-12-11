@@ -2,8 +2,10 @@
 
     python dev/make_showcase.py samples/showcase.ipynb
 """
+import base64
 import json
 import sys
+from pathlib import Path
 
 
 def src(text: str) -> list[str]:
@@ -27,7 +29,7 @@ cells = [
 Every form in this notebook is **plain Google Colab syntax** (`# @title`, `# @markdown`, `# @param`).
 It works unchanged in Colab, and in VS Code it gets:
 
-- the **Colab Forms** panel (activity bar): colored cards, sliders, switches, color and path pickers, LaTeX
+- the **Colab Forms** tab in the Secondary Side Bar with sliders, switches, color and path pickers, and LaTeX
 - an **eye** on every form: open eye = code visible, crossed eye = code hidden; click it to switch
   (saved in the notebook exactly like Colab's *Hide code*)
 - **double-click** a parameter name in the panel to jump to it in the code; double-click a form title to show / hide its code
@@ -36,8 +38,9 @@ It works unchanged in Colab, and in VS Code it gets:
 - the **Outline** view (collapsed under the panel): every form and parameter, click to jump
 - **chips under cells whose code is hidden**, **CodeLens** above each `# @param` line, hovers and warnings
 
-**Try this:** select a Python kernel, open the panel, click *Run forms*, then drag the sliders in **Live wave explorer**
-and **Damped oscillator**. Run **Slow job** to watch the timer.
+**Try this:** find the saved plot in **Live wave explorer**. Select a Python kernel with NumPy and Matplotlib
+from the notebook toolbar, then change **amplitude** in the Forms panel to redraw the wave. Run **Slow job** to
+watch the timer.
 """),
 
     code("""
@@ -281,6 +284,19 @@ notebook = {
     "nbformat": 4,
     "nbformat_minor": 5,
 }
+
+for index, cell in enumerate(cells, start=1):
+    cell["id"] = f"showcase-{index}"
+
+wave = next(cell for cell in cells if cell["source"][0].startswith("# @title 🌊 Live wave explorer"))
+plot = Path(__file__).parent / "demo" / "plots" / "sine_a1.0_f2.png"
+wave["outputs"] = [
+    {
+        "output_type": "display_data",
+        "data": {"image/png": base64.b64encode(plot.read_bytes()).decode("ascii")},
+        "metadata": {},
+    }
+]
 
 with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as f:
     json.dump(notebook, f, indent=1, ensure_ascii=False)

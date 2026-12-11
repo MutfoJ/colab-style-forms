@@ -2,6 +2,7 @@
 .gitignore
 src/**
 samples/**
+!samples/showcase.ipynb
 images/**
 dev/**
 .claude/**

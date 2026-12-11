@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Added a Getting Started walkthrough and **Colab Forms: See Demo**. The command opens an editable showcase
+  notebook with the Forms panel and a saved plot you can see before starting a kernel.
+- Colab Forms now opens in the Secondary Side Bar alongside Chat. This release requires VS Code 1.106 or later.
+
 ## 0.3.0
 
 ### Added

@@ -5,7 +5,7 @@ import { SECTION, settings } from './config';
 import { FormDiagnostics, FormHoverProvider } from './diagnostics';
 import { ExecutionTracker } from './execution';
 import { FormPanel } from './formPanel';
-import { applyFormOnlyState, findCell, isFormNotebook, isFormOnly, NOTEBOOK_TYPE, NotebookTracker, recordCodeVisible } from './notebook';
+import { applyFormOnlyState, findCell, formCells, isFormNotebook, isFormOnly, NOTEBOOK_TYPE, NotebookTracker, recordCodeVisible, setInputCollapsed } from './notebook';
 import { FormOutlineProvider, FormSymbolProvider } from './outline';
 import { FormStatusBarProvider } from './statusBar';
 
@@ -71,6 +71,29 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.notebooks.registerNotebookCellStatusBarItemProvider(NOTEBOOK_TYPE, statusBar),
     vscode.window.registerWebviewViewProvider(FormPanel.viewId, panel, {
       webviewOptions: { retainContextWhenHidden: true },
+    }),
+    vscode.commands.registerCommand('colabForms.openDemo', async () => {
+      const sample = vscode.Uri.joinPath(context.extensionUri, 'samples', 'showcase.ipynb');
+      const copy = vscode.Uri.joinPath(context.globalStorageUri, 'Colab Forms Showcase.ipynb');
+      await vscode.workspace.fs.createDirectory(context.globalStorageUri);
+      try {
+        await vscode.workspace.fs.copy(sample, copy, { overwrite: false });
+      } catch (error) {
+        if (!(error instanceof vscode.FileSystemError && error.code === 'FileExists')) throw error;
+      }
+
+      const notebook = await vscode.workspace.openNotebookDocument(copy);
+      const waveCell = formCells(notebook).find(({ spec }) => spec.title?.text.includes('Live wave explorer'))?.cell;
+      const editor = await vscode.window.showNotebookDocument(notebook, { preview: false });
+      if (waveCell) {
+        const range = new vscode.NotebookRange(waveCell.index, waveCell.index + 1);
+        if (settings().autoCollapse && isFormOnly(waveCell)) {
+          await setInputCollapsed(editor, [waveCell.index], true);
+        }
+        editor.selections = [range];
+        editor.revealRange(range, vscode.NotebookEditorRevealType.InCenter);
+      }
+      await panel.show(waveCell?.document.uri.toString());
     }),
     ...registerCommands(tracker, {
       showForm: (cellUri) => void panel.show(cellUri),

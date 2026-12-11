@@ -2,7 +2,7 @@
 
 ## Build and test
 
-Use Node.js 24 and open the repository folder in VS Code. Install the Jupyter extension for notebook testing.
+Use Node.js 24 and open the repository folder in VS Code 1.106 or later. Install the Jupyter extension for notebook testing.
 
 ```sh
 npm ci
@@ -10,7 +10,7 @@ npm test
 ```
 
 Press **F5** to launch the Extension Development Host and open `samples/showcase.ipynb` in that window. Open
-**Colab Forms** in the activity bar. The form controls work before you select a kernel.
+**Colab Forms** in the Secondary Side Bar. The form controls work before you select a kernel.
 
 - Change a field in the panel. Verify the cell source changes and the annotation stays intact. Save and reopen the notebook to check the value persists.
 - On the **Experiment setup** form, hide the code with the eye button. Double-click `data_dir` and check that its cell opens with the variable name selected.
