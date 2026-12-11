@@ -92,6 +92,7 @@ export function activate(context: vscode.ExtensionContext): void {
     executions.onDidChange(() => refreshViews()),
     diagnostics,
     outlineView,
+    panel,
     vscode.languages.registerCodeLensProvider(cellSelector, codeLens),
     vscode.languages.registerHoverProvider(cellSelector, new FormHoverProvider()),
     vscode.languages.registerDocumentSymbolProvider(cellSelector, new FormSymbolProvider(), { label: 'Colab Forms' }),
@@ -99,6 +100,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider(FormPanel.viewId, panel, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
+    vscode.window.registerWebviewPanelSerializer(FormPanel.editorId, {
+      deserializeWebviewPanel: async (editorPanel) => panel.resolveEditorPanel(editorPanel),
+    }),
+    vscode.commands.registerCommand('colabForms.openBeside', () => panel.showBeside()),
     vscode.commands.registerCommand('colabForms.openDemo', openDemo),
     ...registerCommands(tracker, {
       showForm: (cellUri) => void panel.show(cellUri),

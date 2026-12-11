@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- **Open Forms Beside Notebook** opens a draggable editor tab, so the notebook, Forms, and Chat can stay visible together.
+
 ## 0.3.1
 
 - The editable showcase opens automatically on first run when **Open Walkthroughs on Install** is enabled.

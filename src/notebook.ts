@@ -65,7 +65,7 @@ export function editorFor(notebook: vscode.NotebookDocument): vscode.NotebookEdi
 // ---------------------------------------------------------------------------
 
 /**
- * Focusing a side view clears `activeNotebookEditor`, so views follow the last Jupyter
+ * Focusing a Forms view clears `activeNotebookEditor`, so views follow the last Jupyter
  * notebook editor that was active instead.
  */
 export class NotebookTracker implements vscode.Disposable {
@@ -75,15 +75,16 @@ export class NotebookTracker implements vscode.Disposable {
   private readonly subs: vscode.Disposable[];
 
   constructor() {
-    this.track(vscode.window.activeNotebookEditor);
+    this.track(vscode.window.activeNotebookEditor ?? vscode.window.visibleNotebookEditors.find((e) => isFormNotebook(e.notebook)));
     this.subs = [
       vscode.window.onDidChangeActiveNotebookEditor((e) => this.track(e)),
       vscode.window.onDidChangeNotebookEditorSelection((e) => this.track(e.notebookEditor)),
       vscode.window.onDidChangeVisibleNotebookEditors((editors) => {
-        if (this.editor && !editors.includes(this.editor)) {
-          this.editor = editors.find((e) => isFormNotebook(e.notebook));
-          this.changed.fire();
-        }
+        if (this.editor && editors.includes(this.editor)) return;
+        const visibleNotebook = editors.find((e) => isFormNotebook(e.notebook));
+        if (visibleNotebook === this.editor) return;
+        this.editor = visibleNotebook;
+        this.changed.fire();
       }),
     ];
   }

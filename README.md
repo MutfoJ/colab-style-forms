@@ -43,6 +43,10 @@ layout. This keeps the notebook, its outputs, and Explorer in view. You can show
 **View → Appearance → Secondary Side Bar**. VS Code remembers any view moves you make.
 [VS Code layout guide](https://code.visualstudio.com/docs/configure/custom-layout#_secondary-side-bar)
 
+To edit with Chat open, choose **Forms → Open Forms Beside Notebook** from the notebook toolbar or use the split
+button in the Form view. This opens a **Colab Forms** editor tab. Drag it between editor groups and resize the
+divider for a half-and-half layout.
+
 ## Features
 
 ### The Forms panel

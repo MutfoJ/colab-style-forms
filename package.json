@@ -2,7 +2,7 @@
   "name": "colab-style-forms",
   "displayName": "Colab-Style Forms",
   "description": "Colab-compatible # @param forms for Jupyter notebooks, with sliders, dropdowns, and run timers in the right-hand sidebar.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": "DFV",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -35,6 +35,7 @@
   "main": "./out/extension.js",
   "activationEvents": [
     "onNotebook:jupyter-notebook",
+    "onWebviewPanel:colabForms.editor",
     "onStartupFinished"
   ],
   "capabilities": {
@@ -55,6 +56,12 @@
         "title": "Open Forms Panel",
         "category": "Colab Forms",
         "icon": "$(layout-sidebar-right)"
+      },
+      {
+        "command": "colabForms.openBeside",
+        "title": "Open Forms Beside Notebook",
+        "category": "Colab Forms",
+        "icon": "$(split-horizontal)"
       },
       {
         "command": "colabForms.runAllForms",
@@ -183,6 +190,10 @@
           "group": "1_view@1"
         },
         {
+          "command": "colabForms.openBeside",
+          "group": "1_view@2"
+        },
+        {
           "command": "colabForms.runAllForms",
           "group": "2_run@1"
         },
@@ -219,6 +230,11 @@
         }
       ],
       "view/title": [
+        {
+          "command": "colabForms.openBeside",
+          "when": "view == colabForms.form",
+          "group": "navigation@0"
+        },
         {
           "command": "colabForms.runAllForms",
           "when": "view == colabForms.form || view == colabForms.outline",

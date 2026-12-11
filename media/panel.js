@@ -108,7 +108,7 @@
     if (!m.cells.length) {
       const empty = emptyState('symbol-parameter', 'No forms in this notebook',
         'Add a line like  lr = 0.01  # @param {type:"number"}  to any code cell, or use the button below.');
-      const add = h('button', { className: 'primary', onclick: () => send({ type: 'insertField' }) },
+      const add = h('button', { className: 'primary', onclick: () => send({ type: 'insertField', notebook: m.notebook }) },
         icon('add'), 'Insert form field');
       empty.append(add);
       app.append(empty);
@@ -171,14 +171,14 @@
         filterBtn,
         tool('collapse-all', '', 'Fold all cards in this panel', () => runCommand('foldAll')),
         tool('expand-all', '', 'Unfold all cards', () => runCommand('unfoldAll')),
-        tool('add', '', 'Insert form field at the cursor', () => send({ type: 'insertField' })),
+        tool('add', '', 'Insert form field at the cursor', () => send({ type: 'insertField', notebook: m.notebook })),
         tool('settings-gear', '', 'Panel settings: sizes, layout, colors', () => send({ type: 'openSettings' }))));
 
     const actions = h('div', { className: 'actions-bar' },
-      tool('run-all', 'Run forms', 'Run every form cell', () => send({ type: 'runForms' })),
-      tool('play-circle', 'Run all', 'Run all cells of the notebook', () => send({ type: 'runAll' })),
-      tool('eye-closed', 'Hide code', 'Hide the code of every form cell (form only)', () => send({ type: 'hideAll' })),
-      tool('eye', 'Show code', 'Show the code of every form cell', () => send({ type: 'showAll' })));
+      tool('run-all', 'Run forms', 'Run every form cell', () => send({ type: 'runForms', notebook: m.notebook })),
+      tool('play-circle', 'Run all', 'Run all cells of the notebook', () => send({ type: 'runAll', notebook: m.notebook })),
+      tool('eye-closed', 'Hide code', 'Hide the code of every form cell (form only)', () => send({ type: 'hideAll', notebook: m.notebook })),
+      tool('eye', 'Show code', 'Show the code of every form cell', () => send({ type: 'showAll', notebook: m.notebook })));
 
     top.append(title, actions, filterRow());
     if (m.cells.length > 1) top.append(jumpRow(m));

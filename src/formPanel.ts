@@ -1,5 +1,5 @@
 /**
- * Side-panel form for the whole notebook: every form cell as a Colab-style card.
+ * Forms for the whole notebook, in the sidebar or an editor tab.
  * Two-way sync: editing the code updates the panel, editing the panel rewrites the code.
  * The panel follows the selected cell, and focusing a card reveals its cell.
  */
@@ -58,12 +58,15 @@ type Incoming =
   | { type: 'reveal'; uri: string; focus?: boolean; line?: number }
   | { type: 'revealParam'; uri: string; line: number; name: string }
   | { type: 'run' | 'toggleCode'; uri: string }
-  | { type: 'runForms' | 'runAll' | 'hideAll' | 'showAll' | 'insertField' | 'openSettings' };
+  | { type: 'runForms' | 'runAll' | 'hideAll' | 'showAll' | 'insertField'; notebook: string }
+  | { type: 'openSettings' };
 
-export class FormPanel implements vscode.WebviewViewProvider {
+export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewId = 'colabForms.form';
+  static readonly editorId = 'colabForms.editor';
 
   private view?: vscode.WebviewView;
+  private editorPanel?: vscode.WebviewPanel;
   private pendingScroll?: string;
   private timer?: ReturnType<typeof setTimeout>;
 
@@ -75,12 +78,40 @@ export class FormPanel implements vscode.WebviewViewProvider {
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
-    const media = vscode.Uri.joinPath(this.extensionUri, 'media');
-    view.webview.options = { enableScripts: true, enableCommandUris: false, localResourceRoots: [media] };
-    view.webview.html = this.html(view.webview, media);
-    view.webview.onDidReceiveMessage((m: Incoming) => void this.onMessage(m));
+    this.initializeWebview(view.webview);
     view.onDidChangeVisibility(() => view.visible && this.refresh());
     view.onDidDispose(() => (this.view = undefined));
+  }
+
+  showBeside(): void {
+    if (this.editorPanel) {
+      this.editorPanel.reveal();
+      return;
+    }
+    if (!this.tracker.current) {
+      void vscode.window.showInformationMessage('Colab Forms: open a Jupyter notebook first.');
+      return;
+    }
+    this.resolveEditorPanel(vscode.window.createWebviewPanel(
+      FormPanel.editorId, 'Colab Forms', vscode.ViewColumn.Beside, { retainContextWhenHidden: true },
+    ));
+  }
+
+  resolveEditorPanel(panel: vscode.WebviewPanel): void {
+    this.editorPanel = panel;
+    panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'icon.png');
+    this.initializeWebview(panel.webview);
+    panel.onDidChangeViewState(() => panel.visible && this.refresh());
+    panel.onDidDispose(() => {
+      if (this.editorPanel === panel) this.editorPanel = undefined;
+    });
+  }
+
+  private initializeWebview(webview: vscode.Webview): void {
+    const media = vscode.Uri.joinPath(this.extensionUri, 'media');
+    webview.options = { enableScripts: true, enableCommandUris: false, localResourceRoots: [media] };
+    webview.onDidReceiveMessage((message: Incoming) => void this.onMessage(message, webview));
+    webview.html = this.html(webview, media);
   }
 
   async show(cellUri?: string): Promise<void> {
@@ -100,13 +131,22 @@ export class FormPanel implements vscode.WebviewViewProvider {
   }
 
   refresh(): void {
-    if (!this.view?.visible) {
+    const sidebar = this.view?.visible ? this.view.webview : undefined;
+    const editor = this.editorPanel?.visible ? this.editorPanel.webview : undefined;
+    if (!sidebar && !editor) {
       return;
     }
     const model = this.buildModel();
-    model.scrollTo = this.pendingScroll;
-    this.pendingScroll = undefined;
-    void this.view.webview.postMessage({ type: 'render', model });
+    if (editor) void editor.postMessage({ type: 'render', model });
+    if (sidebar) {
+      void sidebar.postMessage({ type: 'render', model: { ...model, scrollTo: this.pendingScroll } });
+      this.pendingScroll = undefined;
+    }
+  }
+
+  dispose(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.editorPanel?.dispose();
   }
 
   private buildModel(): PanelModel {
@@ -146,8 +186,11 @@ export class FormPanel implements vscode.WebviewViewProvider {
     };
   }
 
-  private async onMessage(m: Incoming): Promise<void> {
-    const nb = this.tracker.current?.notebook;
+  private async onMessage(m: Incoming, source: vscode.Webview): Promise<void> {
+    const editor = this.tracker.current;
+    const nb = 'notebook' in m
+      ? vscode.workspace.notebookDocuments.find((notebook) => notebook.uri.toString() === m.notebook)
+      : undefined;
     switch (m.type) {
       case 'ready':
         this.refresh();
@@ -162,9 +205,20 @@ export class FormPanel implements vscode.WebviewViewProvider {
       case 'showAll':
         if (nb) await setCodeHidden(nb, formCells(nb).map((f) => f.cell), m.type === 'hideAll');
         return;
-      case 'insertField':
+      case 'insertField': {
+        const index = this.tracker.activeIndex;
+        if (!editor || editor.notebook !== nb || index === undefined || index >= editor.notebook.cellCount) return;
+        const cell = editor.notebook.cellAt(index);
+        if (cell.kind !== vscode.NotebookCellKind.Code) {
+          void vscode.window.showInformationMessage('Colab Forms: select a notebook code cell first.');
+          return;
+        }
+        if (vscode.window.activeTextEditor?.document !== cell.document) {
+          await vscode.window.showTextDocument(cell.document, { viewColumn: editor.viewColumn });
+        }
         await vscode.commands.executeCommand('colabForms.insertField');
         return;
+      }
       case 'openSettings':
         await vscode.commands.executeCommand('colabForms.openSettings');
         return;
@@ -178,7 +232,7 @@ export class FormPanel implements vscode.WebviewViewProvider {
         const value = m.text !== undefined && param ? coerceTextInput(param, m.text) : m.value;
         if (value === undefined) return;
         const result = await setParamValue(m.uri, m.line, m.name, value);
-        void this.view?.webview.postMessage({ type: 'error', key: `${m.uri}#${m.line}`, message: result.ok ? '' : result.error });
+        void source.postMessage({ type: 'error', key: `${m.uri}#${m.line}`, message: result.ok ? '' : result.error });
         break;
       }
       case 'browse':
