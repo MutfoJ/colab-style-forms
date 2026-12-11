@@ -9,6 +9,8 @@ import { applyFormOnlyState, findCell, formCells, isFormNotebook, isFormOnly, NO
 import { FormOutlineProvider, FormSymbolProvider } from './outline';
 import { FormStatusBarProvider } from './statusBar';
 
+const DEMO_OPENED_KEY = 'demoOpened';
+
 export function activate(context: vscode.ExtensionContext): void {
   setExtensionId(context.extension.id);
 
@@ -23,6 +25,31 @@ export function activate(context: vscode.ExtensionContext): void {
     treeDataProvider: outline,
     showCollapseAll: true,
   });
+
+  const openDemo = async () => {
+    await context.globalState.update(DEMO_OPENED_KEY, true);
+    const sample = vscode.Uri.joinPath(context.extensionUri, 'samples', 'showcase.ipynb');
+    const copy = vscode.Uri.joinPath(context.globalStorageUri, 'Colab Forms Showcase.ipynb');
+    await vscode.workspace.fs.createDirectory(context.globalStorageUri);
+    try {
+      await vscode.workspace.fs.copy(sample, copy, { overwrite: false });
+    } catch (error) {
+      if (!(error instanceof vscode.FileSystemError && error.code === 'FileExists')) throw error;
+    }
+
+    const notebook = await vscode.workspace.openNotebookDocument(copy);
+    const waveCell = formCells(notebook).find(({ spec }) => spec.title?.text.includes('Live wave explorer'))?.cell;
+    const editor = await vscode.window.showNotebookDocument(notebook, { preview: false });
+    if (waveCell) {
+      const range = new vscode.NotebookRange(waveCell.index, waveCell.index + 1);
+      if (settings().autoCollapse && isFormOnly(waveCell)) {
+        await setInputCollapsed(editor, [waveCell.index], true);
+      }
+      editor.selections = [range];
+      editor.revealRange(range, vscode.NotebookEditorRevealType.InCenter);
+    }
+    await panel.show(waveCell?.document.uri.toString());
+  };
 
   const cellSelector: vscode.DocumentSelector = { notebookType: NOTEBOOK_TYPE, language: 'python' };
 
@@ -72,29 +99,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider(FormPanel.viewId, panel, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.commands.registerCommand('colabForms.openDemo', async () => {
-      const sample = vscode.Uri.joinPath(context.extensionUri, 'samples', 'showcase.ipynb');
-      const copy = vscode.Uri.joinPath(context.globalStorageUri, 'Colab Forms Showcase.ipynb');
-      await vscode.workspace.fs.createDirectory(context.globalStorageUri);
-      try {
-        await vscode.workspace.fs.copy(sample, copy, { overwrite: false });
-      } catch (error) {
-        if (!(error instanceof vscode.FileSystemError && error.code === 'FileExists')) throw error;
-      }
-
-      const notebook = await vscode.workspace.openNotebookDocument(copy);
-      const waveCell = formCells(notebook).find(({ spec }) => spec.title?.text.includes('Live wave explorer'))?.cell;
-      const editor = await vscode.window.showNotebookDocument(notebook, { preview: false });
-      if (waveCell) {
-        const range = new vscode.NotebookRange(waveCell.index, waveCell.index + 1);
-        if (settings().autoCollapse && isFormOnly(waveCell)) {
-          await setInputCollapsed(editor, [waveCell.index], true);
-        }
-        editor.selections = [range];
-        editor.revealRange(range, vscode.NotebookEditorRevealType.InCenter);
-      }
-      await panel.show(waveCell?.document.uri.toString());
-    }),
+    vscode.commands.registerCommand('colabForms.openDemo', openDemo),
     ...registerCommands(tracker, {
       showForm: (cellUri) => void panel.show(cellUri),
       panelCommand: (name) => panel.command(name),
@@ -143,6 +148,26 @@ export function activate(context: vscode.ExtensionContext): void {
 
   vscode.workspace.notebookDocuments.filter(isFormNotebook).forEach((nb) => diagnostics.updateNotebook(nb));
   autoCollapse(vscode.window.visibleNotebookEditors);
+
+  if (context.extensionMode === vscode.ExtensionMode.Production && !context.globalState.get(DEMO_OPENED_KEY)) {
+    const openOnFirstRun = () => {
+      if (!vscode.window.state.focused) return;
+      onFocus.dispose();
+      if (context.globalState.get(DEMO_OPENED_KEY)) return;
+
+      const openOnInstall = vscode.workspace.getConfiguration('workbench.welcomePage.walkthroughs')
+        .get<boolean>('openOnInstall', true);
+      if (openOnInstall) {
+        void openDemo().then(
+          () => vscode.window.showInformationMessage('Colab Forms demo is open. Select a Python kernel to redraw the wave.'),
+          () => vscode.window.showWarningMessage('Colab Forms could not open the demo. Try Colab Forms: See Demo from the Command Palette.'),
+        );
+      }
+    };
+    const onFocus = vscode.window.onDidChangeWindowState(openOnFirstRun);
+    context.subscriptions.push(onFocus);
+    openOnFirstRun();
+  }
 }
 
 export function deactivate(): void {}

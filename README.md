@@ -30,9 +30,9 @@ it in Colab or Jupyter, or run it with papermill.
 ## Get started
 
 1. In VS Code 1.106 or later, install Colab-Style Forms and the [Jupyter extension](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter).
-2. Choose **See Demo** in the Getting Started walkthrough or run **Colab Forms: See Demo** from the Command Palette.
-   The command opens an editable showcase with a saved wave plot and the Forms panel. You can also open a Python
-   `.ipynb` in VS Code or download [the showcase notebook](samples/showcase.ipynb).
+2. The first run opens an editable showcase with a saved wave plot and the Forms panel when VS Code’s
+   **Open Walkthroughs on Install** setting is enabled. To revisit it, run **Colab Forms: See Demo** from the
+   Command Palette. You can also open a Python `.ipynb` in VS Code or download [the showcase notebook](samples/showcase.ipynb).
 3. Open **Colab Forms** in the Secondary Side Bar or choose **Forms → Open Forms Panel** in the notebook toolbar.
 4. Change a field and save the notebook. To run the example cells, select a Python kernel. The plot cells use NumPy and Matplotlib.
 
