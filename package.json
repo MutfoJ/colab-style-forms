@@ -1,7 +1,7 @@
 {
   "name": "colab-style-forms",
   "displayName": "Colab-Style Forms",
-  "description": "Colab-compatible # @param forms for Jupyter notebooks: sliders, dropdowns, switches, date, color and path pickers, a live form panel, outline and run-all, all saved as plain Colab syntax.",
+  "description": "Colab-compatible # @param forms for Jupyter notebooks, with sliders, dropdowns, and run timers. Dock Colab Forms on the right for side-by-side editing.",
   "version": "0.3.0",
   "publisher": "DFV",
   "license": "MIT",

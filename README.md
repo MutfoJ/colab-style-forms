@@ -32,6 +32,14 @@ it in Colab or Jupyter, or run it with papermill.
 3. Open **Colab Forms** in the activity bar or choose **Forms → Open Forms Panel** in the notebook toolbar.
 4. Change a field and save the notebook. To run the example cells, select a Python kernel. The plot cells use NumPy and Matplotlib.
 
+### Recommended layout
+
+Put **Colab Forms** in the **Secondary Side Bar** on the right so you can edit parameters while keeping the
+notebook, its outputs, and the Explorer in view. Right-click the **Colab Forms** icon and choose
+**Move To → Secondary Side Bar**. You can also show the sidebar via **View → Appearance → Secondary Side Bar**
+and drag the Colab Forms icon into it. VS Code remembers the layout across sessions.
+[VS Code layout guide](https://code.visualstudio.com/docs/configure/custom-layout#_secondary-side-bar)
+
 ## Features
 
 ### The Forms panel
