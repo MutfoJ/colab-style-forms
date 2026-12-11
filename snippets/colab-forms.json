@@ -1,0 +1,124 @@
+{
+  "Colab form title": {
+    "prefix": [
+      "@title",
+      "colab-title"
+    ],
+    "body": [
+      "# @title ${1:Form title}",
+      "$0"
+    ],
+    "description": "Colab form title. Hide the code with the eye button (saved like Colab does)."
+  },
+  "Colab form title (auto-run)": {
+    "prefix": [
+      "@title-auto",
+      "colab-title-auto"
+    ],
+    "body": [
+      "# @title ${1:Form title} { run: \"auto\" }",
+      "$0"
+    ],
+    "description": "Colab form title that re-runs the cell after every change."
+  },
+  "Colab markdown": {
+    "prefix": [
+      "@markdown",
+      "colab-markdown"
+    ],
+    "body": [
+      "# @markdown ${1:### Section}"
+    ],
+    "description": "Markdown text shown in the form."
+  },
+  "Colab param: text": {
+    "prefix": [
+      "@param-string",
+      "colab-string"
+    ],
+    "body": [
+      "${1:name} = \"${2:value}\"  # @param {type:\"string\"}$0"
+    ],
+    "description": "Text field"
+  },
+  "Colab param: number": {
+    "prefix": [
+      "@param-number",
+      "colab-number"
+    ],
+    "body": [
+      "${1:value} = ${2:0.1}  # @param {type:\"number\"}$0"
+    ],
+    "description": "Number field"
+  },
+  "Colab param: integer": {
+    "prefix": [
+      "@param-integer",
+      "colab-integer"
+    ],
+    "body": [
+      "${1:count} = ${2:10}  # @param {type:\"integer\"}$0"
+    ],
+    "description": "Integer field"
+  },
+  "Colab param: slider": {
+    "prefix": [
+      "@param-slider",
+      "colab-slider"
+    ],
+    "body": [
+      "${1:value} = ${2:5}  # @param {type:\"slider\", min:${3:0}, max:${4:10}, step:${5:1}}$0"
+    ],
+    "description": "Slider"
+  },
+  "Colab param: checkbox": {
+    "prefix": [
+      "@param-boolean",
+      "colab-boolean"
+    ],
+    "body": [
+      "${1:enabled} = ${2|True,False|}  # @param {type:\"boolean\"}$0"
+    ],
+    "description": "Checkbox (switch)"
+  },
+  "Colab param: date": {
+    "prefix": [
+      "@param-date",
+      "colab-date"
+    ],
+    "body": [
+      "${1:day} = \"${2:$CURRENT_YEAR-$CURRENT_MONTH-$CURRENT_DATE}\"  # @param {type:\"date\"}$0"
+    ],
+    "description": "Date picker"
+  },
+  "Colab param: dropdown": {
+    "prefix": [
+      "@param-dropdown",
+      "colab-dropdown"
+    ],
+    "body": [
+      "${1:choice} = \"${2:a}\"  # @param [\"${2:a}\", \"${3:b}\", \"${4:c}\"]$0"
+    ],
+    "description": "Dropdown"
+  },
+  "Colab param: dropdown with free input": {
+    "prefix": [
+      "@param-combo",
+      "colab-combo"
+    ],
+    "body": [
+      "${1:choice} = \"${2:a}\"  # @param [\"${2:a}\", \"${3:b}\"] {allow-input: true}$0"
+    ],
+    "description": "Dropdown that also accepts typed values"
+  },
+  "Colab param: raw expression": {
+    "prefix": [
+      "@param-raw",
+      "colab-raw"
+    ],
+    "body": [
+      "${1:value} = ${2:None}  # @param {type:\"raw\"}$0"
+    ],
+    "description": "Python expression, written as-is"
+  }
+}

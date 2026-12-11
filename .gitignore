@@ -1,0 +1,6 @@
+node_modules/
+out/
+*.vsix
+.ipynb_checkpoints/
+dev/panel-preview/model.js
+.claude/

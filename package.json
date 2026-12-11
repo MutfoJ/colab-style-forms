@@ -1,0 +1,519 @@
+{
+  "name": "colab-style-forms",
+  "displayName": "Colab-Style Forms",
+  "description": "Colab-compatible # @param forms for Jupyter notebooks: sliders, dropdowns, switches, date, color and path pickers, a live form panel, outline and run-all, all saved as plain Colab syntax.",
+  "version": "0.3.0",
+  "publisher": "DFV",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1E1B4B",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Notebooks",
+    "Data Science",
+    "Machine Learning",
+    "Visualization"
+  ],
+  "keywords": [
+    "colab",
+    "jupyter",
+    "notebook",
+    "ipynb",
+    "forms",
+    "param",
+    "@param",
+    "widgets",
+    "slider",
+    "parameters",
+    "ipywidgets",
+    "papermill"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onNotebook:jupyter-notebook"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "colabForms.showForm",
+        "title": "Open Forms Panel",
+        "category": "Colab Forms",
+        "icon": "$(layout-sidebar-right)"
+      },
+      {
+        "command": "colabForms.runAllForms",
+        "title": "Run All Form Cells",
+        "category": "Colab Forms",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "colabForms.runAll",
+        "title": "Run All Cells",
+        "category": "Colab Forms",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "colabForms.hideAllCode",
+        "title": "Hide Code in All Form Cells",
+        "category": "Colab Forms",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "colabForms.showAllCode",
+        "title": "Show Code in All Form Cells",
+        "category": "Colab Forms",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "colabForms.toggleFormView",
+        "title": "Toggle Code Visibility (Form Only)",
+        "category": "Colab Forms",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "colabForms.hideCode",
+        "title": "Hide Code",
+        "category": "Colab Forms",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "colabForms.showCode",
+        "title": "Show Code",
+        "category": "Colab Forms",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "colabForms.insertField",
+        "title": "Insert Form Field…",
+        "category": "Colab Forms",
+        "icon": "$(add)"
+      },
+      {
+        "command": "colabForms.runCell",
+        "title": "Run Form Cell",
+        "category": "Colab Forms",
+        "icon": "$(play)"
+      },
+      {
+        "command": "colabForms.editParam",
+        "title": "Edit Parameter",
+        "category": "Colab Forms",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "colabForms.revealCell",
+        "title": "Go to Cell",
+        "category": "Colab Forms"
+      },
+      {
+        "command": "colabForms.revealParam",
+        "title": "Go to Parameter",
+        "category": "Colab Forms"
+      },
+      {
+        "command": "colabForms.browsePath",
+        "title": "Browse for Path",
+        "category": "Colab Forms"
+      },
+      {
+        "command": "colabForms.panel.foldAll",
+        "title": "Fold All Cards",
+        "category": "Colab Forms",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "colabForms.panel.unfoldAll",
+        "title": "Unfold All Cards",
+        "category": "Colab Forms",
+        "icon": "$(expand-all)"
+      },
+      {
+        "command": "colabForms.panel.filter",
+        "title": "Filter Forms and Parameters",
+        "category": "Colab Forms",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "colabForms.panel.toggleDensity",
+        "title": "Toggle Compact Panel",
+        "category": "Colab Forms",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "colabForms.openSettings",
+        "title": "Open Settings",
+        "category": "Colab Forms",
+        "icon": "$(settings-gear)"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "colabForms.notebookToolbar",
+        "label": "Forms",
+        "icon": "$(symbol-parameter)"
+      }
+    ],
+    "menus": {
+      "notebook/toolbar": [
+        {
+          "submenu": "colabForms.notebookToolbar",
+          "when": "notebookType == jupyter-notebook",
+          "group": "navigation@50"
+        }
+      ],
+      "colabForms.notebookToolbar": [
+        {
+          "command": "colabForms.showForm",
+          "group": "1_view@1"
+        },
+        {
+          "command": "colabForms.runAllForms",
+          "group": "2_run@1"
+        },
+        {
+          "command": "colabForms.hideAllCode",
+          "group": "3_code@1"
+        },
+        {
+          "command": "colabForms.showAllCode",
+          "group": "3_code@2"
+        },
+        {
+          "command": "colabForms.insertField",
+          "group": "4_edit@1"
+        }
+      ],
+      "notebook/cell/title": [
+        {
+          "command": "colabForms.toggleFormView",
+          "when": "notebookType == jupyter-notebook && notebookCellType == code",
+          "group": "9_colabForms@1"
+        },
+        {
+          "command": "colabForms.insertField",
+          "when": "notebookType == jupyter-notebook && notebookCellType == code",
+          "group": "9_colabForms@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "colabForms.insertField",
+          "when": "resourceScheme == vscode-notebook-cell && editorLangId == python",
+          "group": "1_modification@90"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "colabForms.runAllForms",
+          "when": "view == colabForms.form || view == colabForms.outline",
+          "group": "navigation@1"
+        },
+        {
+          "command": "colabForms.hideAllCode",
+          "when": "view == colabForms.form || view == colabForms.outline",
+          "group": "navigation@2"
+        },
+        {
+          "command": "colabForms.showAllCode",
+          "when": "view == colabForms.form || view == colabForms.outline",
+          "group": "navigation@3"
+        },
+        {
+          "command": "colabForms.panel.foldAll",
+          "when": "view == colabForms.form",
+          "group": "navigation@4"
+        },
+        {
+          "command": "colabForms.panel.unfoldAll",
+          "when": "view == colabForms.form",
+          "group": "1_panel@1"
+        },
+        {
+          "command": "colabForms.panel.filter",
+          "when": "view == colabForms.form",
+          "group": "1_panel@2"
+        },
+        {
+          "command": "colabForms.panel.toggleDensity",
+          "when": "view == colabForms.form",
+          "group": "1_panel@3"
+        },
+        {
+          "command": "colabForms.runAll",
+          "when": "view == colabForms.form || view == colabForms.outline",
+          "group": "2_run@1"
+        },
+        {
+          "command": "colabForms.insertField",
+          "when": "view == colabForms.form || view == colabForms.outline",
+          "group": "3_edit@1"
+        },
+        {
+          "command": "colabForms.openSettings",
+          "when": "view == colabForms.form || view == colabForms.outline",
+          "group": "4_settings@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "colabForms.runCell",
+          "when": "view == colabForms.outline && viewItem =~ /^formCell/",
+          "group": "inline@1"
+        },
+        {
+          "command": "colabForms.hideCode",
+          "when": "view == colabForms.outline && viewItem == formCell",
+          "group": "inline@2"
+        },
+        {
+          "command": "colabForms.showCode",
+          "when": "view == colabForms.outline && viewItem == formCell.hidden",
+          "group": "inline@2"
+        },
+        {
+          "command": "colabForms.editParam",
+          "when": "view == colabForms.outline && viewItem == formParam",
+          "group": "inline@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "colabForms.editParam",
+          "when": "false"
+        },
+        {
+          "command": "colabForms.revealCell",
+          "when": "false"
+        },
+        {
+          "command": "colabForms.revealParam",
+          "when": "false"
+        },
+        {
+          "command": "colabForms.browsePath",
+          "when": "false"
+        },
+        {
+          "command": "colabForms.runCell",
+          "when": "false"
+        },
+        {
+          "command": "colabForms.hideCode",
+          "when": "false"
+        },
+        {
+          "command": "colabForms.showCode",
+          "when": "false"
+        },
+        {
+          "command": "colabForms.panel.filter",
+          "when": "false"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "colabForms",
+          "title": "Colab Forms",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "colabForms": [
+        {
+          "type": "webview",
+          "id": "colabForms.form",
+          "name": "Form"
+        },
+        {
+          "id": "colabForms.outline",
+          "name": "Outline",
+          "icon": "$(list-tree)",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "colabForms.outline",
+        "contents": "No form cells in the current notebook.\n\nForms are plain Colab syntax, for example:\n`lr = 0.01  # @param {type:\"number\"}`\n\n[Insert Form Field](command:colabForms.insertField)"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "python",
+        "path": "./snippets/colab-forms.json"
+      }
+    ],
+    "configuration": {
+      "title": "Colab-Style Forms",
+      "properties": {
+        "colabForms.codeLens.mode": {
+          "type": "string",
+          "enum": [
+            "params",
+            "title",
+            "off"
+          ],
+          "enumDescriptions": [
+            "A clickable control above every # @param line, plus Run / Panel / Hide code above the title.",
+            "Only Run / Panel / Hide code above the title line.",
+            "No CodeLens."
+          ],
+          "default": "params",
+          "order": 1,
+          "description": "CodeLens controls shown inside form cells."
+        },
+        "colabForms.statusBar.showParams": {
+          "type": "string",
+          "enum": [
+            "whenCodeHidden",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Show clickable parameter chips under a cell when its code is hidden (Colab-like inline form).",
+            "Always show the chips under form cells.",
+            "Never show the chips."
+          ],
+          "default": "whenCodeHidden",
+          "order": 2,
+          "description": "Show parameters as clickable chips in the bar under each form cell."
+        },
+        "colabForms.statusBar.maxParams": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0,
+          "order": 3,
+          "description": "How many parameter chips to show under a cell before \"+N more\"."
+        },
+        "colabForms.autoCollapseFormCells": {
+          "type": "boolean",
+          "default": true,
+          "order": 4,
+          "markdownDescription": "When a notebook opens, hide the code of form-only cells (Colab's `cellView: \"form\"` or `{ display-mode: \"form\" }`)."
+        },
+        "colabForms.respectRunAuto": {
+          "type": "boolean",
+          "default": true,
+          "order": 5,
+          "markdownDescription": "Run a cell after a parameter changes when its title has `{ run: \"auto\" }`, like Colab."
+        },
+        "colabForms.diagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "order": 6,
+          "description": "Show warnings (squiggles) for malformed # @param annotations and out-of-range values."
+        },
+        "colabForms.panel.followSelection": {
+          "type": "boolean",
+          "default": true,
+          "order": 10,
+          "description": "Scroll the Forms panel to the form of the selected notebook cell."
+        },
+        "colabForms.panel.revealCellOnFocus": {
+          "type": "boolean",
+          "default": true,
+          "order": 11,
+          "description": "Select and scroll to a cell in the notebook when you click or focus its card in the Forms panel."
+        },
+        "colabForms.panel.titleSize": {
+          "type": "string",
+          "enum": [
+            "small",
+            "medium",
+            "large",
+            "x-large"
+          ],
+          "default": "medium",
+          "order": 12,
+          "description": "Size of form titles in the Forms panel."
+        },
+        "colabForms.panel.fontSize": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 32,
+          "order": 13,
+          "description": "Font size of the Forms panel in pixels. 0 uses the workbench font size."
+        },
+        "colabForms.panel.density": {
+          "type": "string",
+          "enum": [
+            "comfortable",
+            "compact"
+          ],
+          "default": "comfortable",
+          "order": 14,
+          "description": "Spacing of the Forms panel."
+        },
+        "colabForms.panel.layout": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "columns",
+            "stacked"
+          ],
+          "enumDescriptions": [
+            "Labels beside controls when the panel is wide enough, above them when narrow.",
+            "Always put labels beside controls.",
+            "Always put labels above controls."
+          ],
+          "default": "auto",
+          "order": 15,
+          "description": "Layout of labels and controls in the Forms panel."
+        },
+        "colabForms.panel.cardColors": {
+          "type": "boolean",
+          "default": true,
+          "order": 16,
+          "description": "Give each form card its own accent color (from the theme's chart colors)."
+        },
+        "colabForms.panel.accentColor": {
+          "type": "string",
+          "default": "",
+          "order": 17,
+          "markdownDescription": "Accent color of sliders and switches, e.g. `#f59e0b`. Empty uses the theme's focus color."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test \"out/test/**/*.test.js\"",
+    "preview:model": "npm run compile && node dev/panel-preview/build-model.js . samples/showcase.ipynb dev/panel-preview/model.js",
+    "package": "vsce package",
+    "publish": "vsce publish"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "1.90.0",
+    "@vscode/codicons": "^0.0.46-24",
+    "@vscode/vsce": "^4.1.1",
+    "katex": "^0.16.47",
+    "typescript": "^5.4.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZeroInfinit12000/colab-style-forms.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ZeroInfinit12000/colab-style-forms/issues"
+  },
+  "homepage": "https://github.com/ZeroInfinit12000/colab-style-forms#readme"
+}

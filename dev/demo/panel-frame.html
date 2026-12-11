@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Colab-Style Forms panel</title>
+  <link rel="stylesheet" href="../../media/codicons/codicon.css">
+  <link rel="stylesheet" href="../../media/panel.css">
+  <link rel="stylesheet" href="vscode-dark.css">
+</head>
+<body class="vscode-dark">
+  <div id="app"></div>
+  <script>
+    // The real panel script, with VS Code's webview API replaced: the parent page
+    // (scene.html or shot.html) plays the extension.
+    window.acquireVsCodeApi = () => ({
+      postMessage: (m) => window.parent.postMessage(m, '*'),
+      getState: () => null,
+      setState: () => {},
+    });
+  </script>
+  <script src="../../media/panel.js"></script>
+</body>
+</html>
