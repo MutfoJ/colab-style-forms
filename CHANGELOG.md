@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- Interrupt a running cell from its card. The play icon becomes a red **Stop cell** button until execution ends.
+- Keep **Hide code-only cards**, **Compact layout** and **Insert form field** on the toolbar in both Forms views.
+- Save and restore selected objects through Jupyter when a Python kernel cannot access the project folder.
+  Transfers use verified chunks with progress and cancellation. Remote restores ask before uploading files.
+- Document Colab setup and the difference between interrupting a cell and using the local **Save & Stop** loop.
+
 ## 0.4.0
 
 - Fold nested `# @markdown` sections within a cell. Search reveals matching fields and restores the folds when cleared.

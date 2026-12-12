@@ -66,6 +66,15 @@ test('invalid paths and linked files cannot be opened through a run', async t =>
   assert.equal((await store.list()).skipped, 1);
 });
 
+test('manifests accept older runs and validate optional transfer checksums', async t => {
+  const store = await fixture(t);
+  const run = await store.create(build);
+  const item = { file: 'object-0.json', size: 2, name: 'epoch', format: 'json', kind: 'int', group: 'Numbers', load: '' };
+  assert.ok(validRun({ ...run, items: [item] }, run.id));
+  assert.ok(validRun({ ...run, items: [{ ...item, sha256: 'a'.repeat(64) }] }, run.id));
+  assert.ok(!validRun({ ...run, items: [{ ...item, sha256: 'invalid' }] }, run.id));
+});
+
 test('only models and training state are selected by default', () => {
   for (const group of ['Models', 'Training', 'Tables', 'Numbers', 'Arrays']) {
     assert.equal(suggested({ name: 'model', format: 'npy', group, kind: 'test' }), ['Training', 'Models'].includes(group));

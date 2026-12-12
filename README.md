@@ -69,12 +69,28 @@ settles, the extension uses your previous choices, with defaults for newly detec
 to cancel. For unattended saves, grant Jupyter access during a first manual save before stepping away. If a
 cell fails or is interrupted, the extension tries to keep a **Partial run** with whatever is available.
 
+### Colab and remote Python kernels
+
+1. Keep the notebook on disk in VS Code. Connect it to a remote Python kernel through Jupyter.
+   For Colab, install [Google’s Colab extension](https://github.com/googlecolab/colab-vscode) and choose
+   **Select Kernel → Colab → Auto Connect**.
+2. Run a cell that creates a named object, such as a fitted `classifier`. Click **Save run** and allow
+   Jupyter kernel access if prompted. Check the objects you want to keep.
+3. If Python cannot see the project folder, Forms downloads selected objects through Jupyter in verified
+   chunks. **History → Restore** shows the upload size and variable names before **Upload and Restore**.
+   Install matching Python packages in a fresh runtime first.
+
+Queued saves and automatic checkpoints use the same connection. Large models can take time and bandwidth.
+Keep the runtime connected until the transfer finishes. If a provider blocks helper code or its output,
+you can still save the notebook source, form values and available cell outputs. Live variables require
+kernel access. This workflow runs inside VS Code and does not require mounting Google Drive.
+
 ### Browse and restore
 
 - **History** opens a draggable **Saved Runs** tab. Search by model, run name or form value. Expand a run to
   preview a plot or text, inspect variables, rename the run, reveal its folder or move it to the trash.
 - **Open copy** opens the saved source and supported outputs in a new, unsaved notebook. Your current code stays intact.
-- **Restore** loads selected objects into the notebook named at the top. Start its local kernel by running a setup
+- **Restore** loads selected objects into the notebook named at the top. Start its Python kernel by running a setup
   cell first. To use a run from a different notebook in the same project, switch to **All notebooks**.
   Review the destination and variable names before confirming. A restore can partially succeed.
 - **Copy path** copies the absolute path to `manifest.json`. Give it to an assistant with access to the project.
@@ -105,13 +121,17 @@ and re-enable the switch after fixing the issue.
 
 ### Stop and resume a training loop
 
+For an immediate interrupt, click the red **Stop cell** button on a running card. This sends a kernel
+interrupt that may also affect queued cells. It does not create a checkpoint on its own.
+
+For a checkpoint at an epoch boundary, use a local kernel sharing VS Code’s temporary directory.
 Choose **History → Loop template**. Paste it into its own cell, set `epochs`
 and replace `train_one_epoch()` with the training step. Keep your model, optimizer and scheduler in named
 notebook variables. Run the cell by itself. **Save & Stop** appears in Forms while that loop runs.
 It requests a break after the current epoch, then saves supported state and `next_epoch` when the cell exits successfully.
 After a restart, run your setup cells, restore the checkpoint and rerun the loop cell. Set `next_epoch = 0` for a fresh run.
 
-This requires a local kernel sharing VS Code’s temporary directory. The template checks for a stop request once per epoch.
+The template checks for a stop request once per epoch.
 It cannot interrupt arbitrary Python code, save an active call stack or recover work after the last completed save.
 Random generators, data-loader positions, custom callbacks and other application state may require your own checkpoints.
 
@@ -146,6 +166,8 @@ pickle and can execute arbitrary code. The extension never runs the saved notebo
 
 - One **card per form cell**, colored, foldable, with its title, an *auto-run* badge, and the run status: a
   **live timer** while the cell runs (`[3] ⟳ 12.4 s`), then the last run (`[3] ✓ 1.2 s`).
+- **Run cell** changes to a red **Stop cell** while the cell runs. Click it to interrupt execution from
+  the card. The play icon returns when execution ends.
 - An **eye** on every card shows whether the cell's code is visible (open eye) or hidden (crossed eye). Click it
   to switch. **Double-click a card title** does the same.
 - **Double-click a parameter name** to jump to it in the code: the code is shown if it was hidden, the cursor
@@ -165,10 +187,11 @@ pickle and can execute arbitrary code. The extension never runs the saved notebo
   name, a value or a kind (`slider`, `color`, `file`, `auto`, `hidden`, `warning`…). Matches are highlighted,
   **Enter** jumps to the first one, **Esc** clears and closes.
 - **Jump chips** for every form (scroll them with the mouse wheel), and fold / unfold all.
-- The toolbar keeps **Run forms**, **Run all**, **Save run** and **History** in the same order. The fold and
-  eye buttons switch actions in place. **Panel options** (`…` beside the notebook name) includes **Hide code-only cards**,
-  **Compact layout**, **Insert form field** and **Panel settings**. Hiding cards also hides their jump chips.
-  **Run forms** still executes every form cell.
+- Beside the notebook name, the fold and eye buttons switch actions in place. **Hide code-only cards**
+  hides title-only cards and their jump chips. **Compact layout** reduces spacing. **Insert form field** (`+`)
+  opens the field picker. All three stay visible as you scroll.
+- **Run forms**, **Run all**, **Save run** and **History** stay in a separate row. **Run forms** still
+  executes hidden form cells.
 
 ### In the notebook
 - **CodeLens** controls above each `# @param` line (click to edit) and **Run · Panel · Hide code** above the
@@ -242,7 +265,7 @@ still understood, but you don't need it.
 | `colabForms.panel.cardColors` | `true` | A different accent color per card |
 | `colabForms.panel.accentColor` | *(theme)* | Color of sliders and switches, e.g. `#f59e0b` |
 
-Open **Panel options → Panel settings** to adjust these settings.
+Click the **Panel settings** gear beside the notebook name to adjust these settings.
 
 ---
 

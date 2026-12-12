@@ -149,7 +149,7 @@ export class Runs implements vscode.Disposable {
   private async toggle(nb: Notebook): Promise<void> {
     const enable = !this.enabled(nb);
     if (enable && !await vscode.window.showInformationMessage('Auto-save models for ' + path.basename(nb.uri.fsPath) + '?', {
-      modal: true, detail: 'After successful cells, inspect the local Python kernel and keep the latest three automatic runs with detected models, training state, code, parameters and outputs. Files in .colab-forms/runs may contain sensitive data or sync with your folder. Large models can take time and disk space.',
+      modal: true, detail: 'After successful cells, inspect the connected Python kernel and keep the latest three automatic runs with detected models, training state, code, parameters and outputs. Remote objects will download over Jupyter. Files in .colab-forms/runs may contain sensitive data or sync with your folder. Large models can take time and disk space.',
     }, 'Enable Auto-save')) return;
     await this.context.workspaceState.update(this.key(nb), enable ? await ensureId(nb) : undefined);
     this.cancelTimer(nb);
@@ -274,7 +274,7 @@ export class Runs implements vscode.Disposable {
       title: auto ? 'Auto-saving models…' : 'Saving run…',
     }, () => store.create(async (folder, runId) => {
       const empty = { items: [], warnings: [], versions: {} };
-      const result = items.length && kernel ? await this.python.transfer(kernel, 'save', folder, items).catch(e => {
+      const result = items.length && kernel ? await this.python.save(kernel, folder, items).catch(e => {
         if (auto) throw e;
         // Preserve the snapshot even if a kernel exits or lacks access to local storage.
         return { ...empty, warnings: ['Notebook snapshot only. ' + message(e)] };
@@ -329,15 +329,18 @@ export class Runs implements vscode.Disposable {
       });
       const items = choices?.flatMap(c => c.item ? [c.item] : []);
       if (!items?.length) return;
+      const folder = new Store(project(nb)).folder(run.id);
+      const upload = !await this.python.canReadRun(kernel, folder);
+      const transfer = upload ? 'Upload ' + bytes(items.reduce((sum, i) => sum + i.size, 0))
+        + ' of selected files to the connected Python kernel over Jupyter.\n\n' : '';
       const warning = items.some(i => i.format === 'joblib') ? 'Joblib uses pickle and can execute arbitrary code. ' : '';
       if (!await vscode.window.showWarningMessage('Restore into ' + path.basename(nb.uri.fsPath) + '?', {
-        modal: true, detail: warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
+        modal: true, detail: transfer + warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
           items.map(i => i.name).join(', ') + '\n' + run.title,
-      }, 'Restore')) return;
+      }, upload ? 'Upload and Restore' : 'Restore')) return;
       if (nb.isClosed || kernel.status !== 'idle') throw new Error('Kernel unavailable. Please try again.');
-      const folder = new Store(project(nb)).folder(run.id);
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Restoring run…' },
-        () => this.python.transfer(kernel, 'restore', folder, items));
+        () => this.python.restore(kernel, folder, items, upload));
       const text = 'Restored ' + result.items.length + ' of ' + items.length + ' objects. ';
       if (result.warnings.length) {
         void vscode.window.showWarningMessage(text + 'Check the following items.', { modal: true, detail: result.warnings.join('\n') });

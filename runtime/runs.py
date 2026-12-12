@@ -1,11 +1,14 @@
 """Executed in an isolated namespace by the VS Code Jupyter kernel API."""
 
+import base64
+import hashlib
 import importlib.util
 import json
 import keyword
 import math
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -173,13 +176,77 @@ def restore(item, path, namespace):
     raise ValueError("Unsupported format")
 
 
+def digest(path):
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for data in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(data)
+    return checksum.hexdigest()
+
+
+def transfer(request, namespace):
+    """Keep transient files in a private directory on the connected kernel."""
+    action, session = request["action"], request["session"]
+    if not re.fullmatch(r"[a-f0-9]{32}", session):
+        raise ValueError("Invalid transfer ID")
+    key = "_colab_forms_" + session
+    if action == "begin":
+        if key in namespace:
+            raise ValueError("Transfer already exists")
+        namespace[key] = tempfile.TemporaryDirectory(prefix="colab-forms-")
+        return True
+    if action == "end":
+        temp = namespace.pop(key, None)
+        if temp is not None:
+            temp.cleanup()
+        return True
+    if key not in namespace:
+        raise ValueError("Transfer expired. Reconnect the kernel and try again.")
+    folder = Path(namespace[key].name)
+    if action in ("save", "restore"):
+        return objects(request, namespace, folder)
+    name = request["file"]
+    if not re.fullmatch(r"object-\d+\.[a-z0-9]+", name):
+        raise ValueError("Invalid transfer filename")
+    path = folder / name
+    if path.is_symlink():
+        raise ValueError("Linked files are unsupported")
+    offset = request["offset"]
+    if action == "read":
+        with path.open("rb") as stream:
+            stream.seek(offset)
+            data = stream.read(min(max(0, request["length"]), 512 * 1024))
+        return base64.b64encode(data).decode("ascii")
+    if action == "write":
+        data = base64.b64decode(request["data"], validate=True)
+        if len(data) > 512 * 1024:
+            raise ValueError("Block too large")
+        with path.open("xb" if offset == 0 else "ab") as stream:
+            if stream.tell() != offset:
+                raise ValueError("Out-of-order transfer")
+            return stream.write(data)
+    raise ValueError("Unknown transfer action")
+
+
 def run(request, namespace):
     action = request["action"]
     if action == "scan":
         return list(scan(namespace))
+    if "session" in request:
+        return transfer(request, namespace)
     folder = Path(request["folder"])
+    if action == "probe":
+        try:
+            return (folder / request["marker"]).is_file()
+        except OSError:
+            return False
     if not (folder / request["marker"]).is_file():
-        raise ValueError("Use a local Python kernel that shares this notebook's folder")
+        raise ValueError("The kernel lost access to the run folder. Try again.")
+    return objects(request, namespace, folder)
+
+
+def objects(request, namespace, folder):
+    action = request["action"]
     result = dict(items=[], warnings=[], versions={"python": sys.version.split()[0]})
     for module in ("torch", "sklearn", "numpy", "pandas", "keras", "tensorflow", "xgboost", "skops"):
         if module in sys.modules:
@@ -197,7 +264,10 @@ def run(request, namespace):
                 file = f"object-{i}.{suffixes[fmt]}"
                 path = folder / file
                 save(updated, value, path)
-                result["items"].append(dict(updated, file=file, load=loaders[fmt], size=path.stat().st_size))
+                saved = dict(updated, file=file, load=loaders[fmt], size=path.stat().st_size)
+                if "session" in request:
+                    saved["sha256"] = digest(path)
+                result["items"].append(saved)
             elif action == "restore":
                 if item["group"] == "Training" and result["warnings"]:
                     raise ValueError("Skipped training state after an earlier restore error")
@@ -207,6 +277,8 @@ def run(request, namespace):
                 path = folder / file
                 if path.is_symlink() or not path.is_file() or path.stat().st_size != item["size"]:
                     raise ValueError("File missing or changed")
+                if ("session" in request or "sha256" in item) and digest(path) != item.get("sha256"):
+                    raise ValueError("File checksum mismatch")
                 namespace[name] = restore(item, path, namespace)
                 result["items"].append(item)
         except Exception as exc:
@@ -216,7 +288,10 @@ def run(request, namespace):
 
 if "request" in globals():
     try:
+        # A hosted kernel may wrap the execution request in its own namespace.
+        shell = getattr(sys.modules.get("IPython"), "get_ipython", lambda: None)()
+        namespace = getattr(shell, "user_ns", namespace)
         response = run(request, namespace)
     except Exception as error:
         response = {"error": str(error)[:350]}
-    print(marker + json.dumps(response, ensure_ascii=True) + marker)
+    print(marker + json.dumps(response, ensure_ascii=True) + marker, flush=True)

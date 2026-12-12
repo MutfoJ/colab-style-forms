@@ -1,4 +1,6 @@
 """Run with python dev/test_runs.py. Optional frameworks are skipped when absent."""
+import base64
+import hashlib
 import importlib.util
 import sys
 import tempfile
@@ -49,6 +51,42 @@ class RunTests(unittest.TestCase):
         self.assertFalse(self.transfer("restore", {}, [dict(item, name="__builtins__")])["items"])
         with self.assertRaises(ValueError):
             run(dict(folder=str(self.folder), marker="missing", action="save"), {})
+
+    def test_remote_roundtrip(self):
+        self.assertFalse(run(dict(action="probe", folder=str(self.folder), marker="missing"), {}))
+        namespace = dict(next_epoch=42)
+        def request(action, **kwargs):
+            return run(dict(action=action, session="a" * 32, **kwargs), namespace)
+        request("begin")
+        item, = request("save", items=list(scan(namespace)))["items"]
+        block = request("read", file=item["file"], offset=0, length=item["size"])
+        self.assertEqual(hashlib.sha256(base64.b64decode(block)).hexdigest(), item["sha256"])
+        request("end")
+        del namespace["next_epoch"]
+        self.assertEqual(namespace, {})
+        request("begin")
+        request("write", file=item["file"], offset=0, data=block)
+        self.assertIn("checksum", request("restore", items=[dict(item, sha256="0" * 64)])["warnings"][0])
+        self.assertNotIn("next_epoch", namespace)
+        self.assertEqual(request("restore", items=[item])["warnings"], [])
+        request("end")
+        self.assertEqual(namespace, dict(next_epoch=42))
+
+    def test_remote_invalid_requests(self):
+        namespace = {}
+        def request(action, **kwargs):
+            return run(dict(action=action, session="b" * 32, **kwargs), namespace)
+        request("begin")
+        try:
+            with self.assertRaisesRegex(ValueError, "filename"):
+                request("write", file="../object-0.json", offset=0, data="MQ==")
+            request("write", file="object-0.json", offset=0, data="MQ==")
+            with self.assertRaisesRegex(ValueError, "Out-of-order"):
+                request("write", file="object-0.json", offset=2, data="MQ==")
+        finally:
+            request("end")
+        with self.assertRaisesRegex(ValueError, "expired"):
+            request("read", file="object-0.json", offset=0, length=1)
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "requires sklearn")
     def test_estimator(self):

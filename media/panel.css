@@ -114,49 +114,6 @@ header.top {
   margin-left: auto;
 }
 
-.panel-options > summary {
-  display: flex;
-  align-items: center;
-  padding: 3px 4px;
-  border-radius: 4px;
-  list-style: none;
-  cursor: pointer;
-}
-.panel-options > summary:hover, .panel-options[open] > summary {
-  background: var(--vscode-toolbar-hoverBackground);
-}
-.panel-options > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.options-list {
-  position: absolute;
-  right: 0;
-  top: calc(12px + 1.8em);
-  z-index: 20;
-  padding: 4px;
-  max-width: 100%;
-  max-height: 65vh;
-  overflow: auto;
-  background: var(--vscode-menu-background, var(--vscode-editor-background));
-  color: var(--vscode-menu-foreground, var(--vscode-foreground));
-  border: 1px solid var(--vscode-menu-border, var(--border));
-  box-shadow: 0 3px 12px var(--vscode-widget-shadow);
-  border-radius: 6px;
-  font-weight: normal;
-}
-.options-list button {
-  display: grid;
-  width: 100%;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 9px;
-  padding: 5px 8px;
-  text-align: left;
-  border-radius: 4px;
-}
-.options-list button:hover, .options-list button:focus-visible {
-  color: var(--vscode-menu-selectionForeground);
-  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
-}
-.options-list button:not([aria-pressed='true']) .codicon-check { visibility: hidden; }
 .top button:disabled { opacity: .48; cursor: default; }
 
 .actions-bar {
@@ -167,8 +124,13 @@ header.top {
 }
 
 /* Keep the same order as labels disappear, including during training. */
-@media (max-width: 415px) {
+@media (max-width: 480px) {
   .stats { display: none; }
+}
+@media (max-width: 244px) {
+  .nb > .codicon { display: none; }
+  .nb-tools { gap: 0; }
+  .nb-tools .tool.icon-only { padding-inline: 2px; }
 }
 .actions-bar .tool { white-space: nowrap; justify-content: center; }
 @media (max-width: 362px) {
@@ -282,6 +244,7 @@ header.top {
   padding: 1px;
 }
 
+.nb-tools .tool[aria-pressed='true'],
 .tool.filter-toggle.on {
   color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
   background: var(--vscode-inputOption-activeBackground, var(--vscode-toolbar-hoverBackground));
@@ -484,6 +447,13 @@ mark {
 
 .icon-btn.run:hover {
   color: var(--vscode-testing-iconPassed, #73c991);
+}
+.card.running .icon-btn.run {
+  color: var(--vscode-debugIcon-stopForeground, #f14c4c);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.card.running .icon-btn.run:hover {
+  background: color-mix(in srgb, currentColor 24%, transparent);
 }
 
 .fold .codicon {

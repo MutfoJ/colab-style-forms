@@ -1,6 +1,6 @@
 // Colab-Style Forms panel (webview).
 // In:  { type: 'render', model } | { type: 'error', key, message } | { type: 'command', name }
-// Out: ready | set | browse | reveal | revealParam | run | toggleCode | runForms | runAll |
+// Out: ready | set | browse | reveal | revealParam | run | interrupt | toggleCode | runForms | runAll |
 //      hideAll | showAll | insertField | openSettings
 // @ts-check
 (function () {
@@ -43,26 +43,12 @@
   send({ type: 'ready' });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && app.querySelector('.panel-options[open]')) {
-      e.preventDefault();
-      const options = app.querySelector('.panel-options');
-      options.removeAttribute('open');
-      options.querySelector('summary').focus();
-      return;
-    }
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
     if (e.key === '/' && !typing) {
       e.preventDefault();
       openFilter();
     }
   });
-  for (const event of ['pointerdown', 'focusin']) {
-    document.addEventListener(event, e => {
-      const options = app.querySelector('.panel-options[open]');
-      if (options && !options.contains(e.target)) options.removeAttribute('open');
-    });
-  }
-
   // ---------------------------------------------------------------------------
   // Rendering
   // ---------------------------------------------------------------------------
@@ -124,10 +110,7 @@
     headerObserver.observe(top);
     if (!m.cells.length) {
       const empty = emptyState('symbol-parameter', 'No forms in this notebook',
-        'Add a line like  lr = 0.01  # @param {type:"number"}  to any code cell, or use the button below.');
-      const add = h('button', { className: 'primary', onclick: () => send({ type: 'insertField', notebook: m.notebook }) },
-        icon('add'), 'Insert form field');
-      empty.append(add);
+        'Add a line like  lr = 0.01  # @param {type:"number"}  to any code cell, or select + in the toolbar.');
       app.append(empty);
       return;
     }
@@ -135,7 +118,7 @@
     m.cells.forEach((cell, i) => list.append(renderCard(cell, i)));
     app.append(list);
     if (m.cells.every(c => c.titleOnly)) {
-      const notice = emptyState('eye-closed', 'Code-only cards are hidden', 'Show them from Panel options above.');
+      const notice = emptyState('eye-closed', 'Code-only cards are hidden', 'Click the parameter icon in the toolbar to show them.');
       notice.classList.add('only-notice');
       app.append(notice);
     }
@@ -150,6 +133,18 @@
       const card = cardEl(cell.uri);
       if (!card) continue;
       const running = cell.runningFor !== undefined;
+      const run = card.querySelector('button.run');
+      if (run) {
+        const label = running ? 'Stop cell' : 'Run cell';
+        if (run.getAttribute('aria-label') !== label) {
+          run.setAttribute('aria-label', label);
+          run.title = running ? 'Stop cell (interrupt the kernel)' : label;
+          run.replaceChildren(icon(running ? 'debug-stop' : 'play'));
+        }
+        run.onclick = () => send(running
+          ? { type: 'interrupt', uri: cell.uri, order: cell.exec?.order }
+          : { type: 'run', uri: cell.uri });
+      }
       card.classList.toggle('active', cell.uri === m.activeUri);
       card.classList.toggle('code-hidden', cell.formOnly);
       card.classList.toggle('running', running);
@@ -202,35 +197,6 @@
     density?.setAttribute('aria-pressed', String(model.settings.density === 'compact'));
   }
 
-  function panelOptions(m) {
-    const label = 'Panel options';
-    const summary = h('summary', { title: label, 'aria-label': label }, icon('more'));
-    const menu = h('div', { className: 'options-list' });
-    const options = h('details', { className: 'panel-options' }, summary, menu);
-    function option(glyph, text, action) {
-      const button = h('button', { onclick: () => {
-        options.open = false;
-        summary.focus();
-        action();
-      } }, icon(glyph), h('span', {}, text), icon('check'));
-      menu.append(button);
-      return button;
-    }
-    const only = option('symbol-parameter', 'Hide code-only cards', () => {
-      controlsOnly = !controlsOnly;
-      only.setAttribute('aria-pressed', String(controlsOnly));
-      saveState();
-      applyFilter();
-    });
-    only.setAttribute('aria-pressed', String(controlsOnly));
-    const compact = option('list-flat', 'Compact layout', () => send({ type: 'toggleDensity' }));
-    compact.classList.add('density-option');
-    compact.setAttribute('aria-pressed', String(m.settings.density === 'compact'));
-    if (m.cells.length) option('add', 'Insert form field…', () => send({ type: 'insertField', notebook: m.notebook }));
-    option('settings-gear', 'Panel settings', () => send({ type: 'openSettings' }));
-    return options;
-  }
-
   function header(m) {
     const top = h('header', { className: 'top' });
 
@@ -243,11 +209,23 @@
     const eye = tool('eye-closed', '', 'Hide code in all form cells', () => {});
     eye.classList.add('code-toggle');
     fold.disabled = eye.disabled = !m.cells.length;
+    const only = tool('symbol-parameter', '', 'Hide code-only cards', () => {
+      controlsOnly = !controlsOnly;
+      only.setAttribute('aria-pressed', String(controlsOnly));
+      saveState();
+      applyFilter();
+    });
+    only.setAttribute('aria-pressed', String(controlsOnly));
+    const compact = tool('list-flat', '', 'Compact layout', () => send({ type: 'toggleDensity' }));
+    compact.classList.add('density-option');
+    compact.setAttribute('aria-pressed', String(m.settings.density === 'compact'));
+    const insert = tool('add', '', 'Insert form field', () => send({ type: 'insertField', notebook: m.notebook }));
+    const settings = tool('settings-gear', '', 'Panel settings', () => send({ type: 'openSettings' }));
     const title = h('div', { className: 'nb' },
       icon('notebook'),
       h('span', { className: 'nb-name', title: m.notebookName }, m.notebookName || 'Notebook'),
       h('span', { className: 'stats' }, statsText(m)),
-      h('div', { className: 'nb-tools' }, filterBtn, fold, eye, panelOptions(m)));
+      h('div', { className: 'nb-tools' }, filterBtn, fold, eye, only, compact, insert, settings));
 
     const actions = h('div', { className: 'actions-bar' },
       tool('run-all', 'Run forms', 'Run every form cell', () => send({ type: 'runForms', notebook: m.notebook })),
@@ -359,8 +337,7 @@
     const eye = h('button', { className: 'icon-btn eye' });
     setEye(eye, cell.formOnly);
     eye.onclick = () => send({ type: 'toggleCode', uri: cell.uri });
-    const run = h('button', { className: 'icon-btn run', title: 'Run cell' }, icon('play'));
-    run.onclick = () => send({ type: 'run', uri: cell.uri });
+    const run = h('button', { className: 'icon-btn run' });
 
     const head = h('div', { className: 'card-head' }, fold, title, badges, exec, eye, run);
     card.append(head);

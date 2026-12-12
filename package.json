@@ -1,8 +1,8 @@
 {
   "name": "colab-style-forms",
   "displayName": "Colab-Style Forms",
-  "description": "Colab # @param forms in the right sidebar of VS Code. Fold notebook sections, queue saves, restore models and copy run paths for AI.",
-  "version": "0.4.0",
+  "description": "Colab # @param forms in the right sidebar. Run or stop cells, save models from local or remote Jupyter and copy run paths for AI.",
+  "version": "0.4.1",
   "publisher": "DFV",
   "license": "MIT",
   "icon": "media/icon.png",

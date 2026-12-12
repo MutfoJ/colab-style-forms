@@ -60,6 +60,7 @@ type Incoming =
   | { type: 'reveal'; uri: string; focus?: boolean; line?: number }
   | { type: 'revealParam'; uri: string; line: number; name: string }
   | { type: 'run' | 'toggleCode'; uri: string }
+  | { type: 'interrupt'; uri: string; order: number }
   | { type: 'runForms' | 'runAll' | 'hideAll' | 'showAll' | 'insertField'; notebook: string }
   | { type: 'saveRun' | 'history' | 'stop'; notebook: string }
   | { type: 'openSettings' | 'toggleDensity' };
@@ -252,7 +253,18 @@ export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable 
         await vscode.commands.executeCommand('colabForms.browsePath', m.uri, m.line, m.name, m.kind);
         break;
       case 'run':
-        await runCell(ref);
+        if (this.executions.elapsed(ref.cell) === undefined) await runCell(ref);
+        break;
+      case 'interrupt':
+        // A click can arrive after this execution finished or the next one started.
+        if (ref.cell.executionSummary?.executionOrder !== m.order || this.executions.elapsed(ref.cell) === undefined) return;
+        try {
+          await vscode.commands.executeCommand('notebook.cell.cancelExecution', {
+            document: ref.notebook.uri, ranges: [{ start: ref.cell.index, end: ref.cell.index + 1 }],
+          });
+        } catch (e) {
+          void vscode.window.showWarningMessage('Could not interrupt the cell. ' + String(e));
+        }
         break;
       case 'reveal':
         await revealCell(ref, { preserveFocus: !m.focus, line: m.line });
