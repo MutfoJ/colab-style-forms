@@ -41,6 +41,17 @@ test('failed and truncated saves leave no visible or temporary run', async t => 
   assert.deepEqual(await fs.readdir(store.root), []);
 });
 
+test('history reuses unchanged manifests and invalidates renamed or deleted runs', async t => {
+  const store = await fixture(t);
+  const run = await store.create(build);
+  const first = (await store.list()).runs[0];
+  assert.equal((await store.list()).runs[0], first);
+  await store.rename(run.id, 'new name');
+  assert.equal((await store.list()).runs[0].title, 'new name');
+  await fs.unlink(path.join(store.folder(run.id), 'manifest.json'));
+  assert.deepEqual(await store.list(), { runs: [], skipped: 1 });
+});
+
 test('auto pruning respects ownership, renamed checkpoints and additional files', async t => {
   const store = await fixture(t);
   const saved = await store.create(build);

@@ -89,8 +89,8 @@ data files, so check those yourself.
 
 ### Reload a model without training again
 
-Each PyTorch model, and each notebook class with a `predict` method, is saved as one zip with its weights **and**
-the code that defines it:
+Custom PyTorch networks and supported notebook classes with a `predict` method use a model zip.
+The files inside depend on the model and which parts could be exported.
 
 | File in the zip | Use |
 |---|---|
@@ -99,7 +99,8 @@ the code that defines it:
 | `source.py` | The model’s classes with the helpers, constants and imports they use. |
 | `model.pkl`, `load_model.py` | A ready-to-use copy and its small loader. Works in plain Python, without this extension. |
 
-- **In VS Code**, choose **History → Restore** in a fresh kernel. You don’t need to run the notebook’s cells first.
+- **In VS Code**, start a fresh Python kernel with an import cell, then choose **History → Restore**.
+  Leave the model variable empty to load the saved copy. Optimizers, schedulers and weights-only exports need setup.
 - **In Python**, extract `load_model.py` and run `from load_model import load; model = load("object-0.zip")`.
 - **On another Python version**, for example a Colab model on your computer, the loader takes the classes from `source.py`.
 - **After a library upgrade**, if the copy no longer loads, install the versions listed in `RELOAD.md`, or rebuild the model from `source.py` and `weights.pt`.
@@ -108,6 +109,12 @@ A model trained on a GPU also loads on a computer without one. If an object can�
 because it holds an open file, you still get its weights and code, and the save shows a warning. The ready-to-use
 copy needs `cloudpickle` in the kernel, which scikit-learn already brings through Joblib. Objects over 1 GB besides
 a network’s own weights are not copied. Keep large datasets out of your model objects.
+
+**Restoring into an existing PyTorch network.** Forms checks layer structure, custom class code and
+parameter shapes before copying weights. If they differ, the existing network keeps its weights.
+For older custom networks without an architecture fingerprint, restore the bundled model in a fresh kernel.
+For a weights-only legacy bundle, follow its `RELOAD.md`. These checks cannot detect every change to
+external helpers or settings. Keep a few known inputs and predictions for important models.
 
 ### Colab and remote Python kernels
 
@@ -119,6 +126,12 @@ a network’s own weights are not copied. Keep large datasets out of your model 
 3. If Python cannot see the project folder, Forms downloads selected objects through Jupyter in verified
    chunks. **History → Restore** shows the upload size and variable names before **Upload and Restore**.
    Install matching Python packages in a fresh runtime first.
+
+Transfers start in 384 KiB blocks and grow to 1.5 MiB. A failed block can retry up to three times at
+smaller sizes. Forms reuses a verified local copy of an unchanged large object from the most recent
+automatic checkpoint when available. Run files stay independent if you edit or delete an earlier run.
+If the kernel restarts, start a new transfer. Completed checkpoints stay on disk.
+Wait for **Restoring…** to finish before running notebook cells.
 
 Queued saves and automatic checkpoints use the same connection. Large models can take time and bandwidth.
 Keep the runtime connected until the transfer finishes. If a provider blocks helper code or its output,
@@ -175,7 +188,16 @@ After a restart, run your setup cells, restore the checkpoint and rerun the loop
 
 The template checks for a stop request once per epoch.
 It cannot interrupt arbitrary Python code, save an active call stack or recover work after the last completed save.
-Random generators, data-loader positions, custom callbacks and other application state may require your own checkpoints.
+
+When a model is detected, **Random generator state** appears under **Training**. It captures Python’s
+global random stream, NumPy’s global stream and PyTorch’s CPU and initialized CUDA streams when available.
+Clear this selection on restore to leave those streams alone. A different GPU count can prevent restoring
+the random streams. Named NumPy PCG64 and PCG64DXSM generators are separate choices.
+
+Keep numeric losses in `history`, `train_losses` or `metrics` and progress in variables such as
+`next_epoch`, `next_batch`, `bad_epochs` and `best_score`. Forms recognizes numeric lists and metric
+dictionaries with up to 100,000 values. Your loop must use the restored counters. Data-loader iterators,
+worker processes and arbitrary callbacks still need custom checkpoints.
 
 ### What gets saved
 

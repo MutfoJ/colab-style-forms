@@ -207,10 +207,10 @@ export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable 
         if (nb && nb === editor?.notebook) await vscode.commands.executeCommand('colabForms.' + m.type);
         return;
       case 'runForms':
-        if (nb) await runCells(nb, formCells(nb).map((f) => f.cell.index));
+        if (nb && !this.runs.status(nb).restoring) await runCells(nb, formCells(nb).map((f) => f.cell.index));
         return;
       case 'runAll':
-        if (nb) await runAll(nb);
+        if (nb && !this.runs.status(nb).restoring) await runAll(nb);
         return;
       case 'hideAll':
       case 'showAll':
@@ -253,7 +253,7 @@ export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable 
         await vscode.commands.executeCommand('colabForms.browsePath', m.uri, m.line, m.name, m.kind);
         break;
       case 'run':
-        if (this.executions.elapsed(ref.cell) === undefined) await runCell(ref);
+        if (!this.runs.status(ref.notebook).restoring && this.executions.elapsed(ref.cell) === undefined) await runCell(ref);
         break;
       case 'interrupt':
         // A click can arrive after this execution finished or the next one started.

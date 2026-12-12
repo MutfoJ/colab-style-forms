@@ -15,6 +15,7 @@ export interface Candidate {
 }
 export interface Artifact extends Candidate {
   file: string;
+  architecture?: string;
   sha256?: string;
   load: string;
   size: number;
@@ -102,6 +103,7 @@ async function directory(folder: string, create = false): Promise<void> {
 /** Every write is staged next to the destination. Readers only see committed runs. */
 export class Store {
   readonly root: string;
+  private readonly cache = new Map<string, { stamp: string; run: Run }>();
   constructor(readonly project: string) {
     this.root = path.join(project, '.colab-forms', 'runs');
   }
@@ -123,12 +125,21 @@ export class Store {
 
   async read(id: string): Promise<Run> {
     await this.check();
+    return this.readManifest(id, false);
+  }
+
+  private async readManifest(id: string, cached: boolean): Promise<Run> {
     const folder = this.folder(id);
     await directory(folder);
     const file = path.join(folder, 'manifest.json');
-    await plainFile(file, maxManifest);
+    const stat = await fs.lstat(file, { bigint: true });
+    if (!stat.isFile() || stat.size > maxManifest) throw new Error('Invalid run manifest.');
+    const stamp = [stat.ino, stat.mtimeNs, stat.ctimeNs, stat.size].join('/');
+    const entry = this.cache.get(id);
+    if (cached && entry?.stamp === stamp) return entry.run;
     const run = JSON.parse(await fs.readFile(file, 'utf8'));
     if (!validRun(run, id)) throw new Error('Invalid run manifest.');
+    if (cached) this.cache.set(id, { stamp, run });
     return run;
   }
 
@@ -142,9 +153,11 @@ export class Store {
       throw e;
     }
     const ids = (await fs.readdir(this.root)).filter(id => uuid.test(id));
+    const live = new Set(ids);
+    for (const id of this.cache.keys()) if (!live.has(id)) this.cache.delete(id);
     for (let i = 0; i < ids.length; i += 8) {
       await Promise.all(ids.slice(i, i + 8).map(async id => {
-        try { runs.push(await this.read(id)); } catch { skipped++; }
+        try { runs.push(await this.readManifest(id, true)); } catch { this.cache.delete(id); skipped++; }
       }));
     }
     return { runs: runs.sort((a, b) => b.created.localeCompare(a.created)), skipped };

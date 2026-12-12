@@ -108,6 +108,7 @@ export class Runs implements vscode.Disposable {
   private target?: Notebook;
   private readonly nextAuto = new WeakMap<Notebook, number>();
   private readonly busy = new Set<Notebook>();
+  private readonly restoring = new Set<Notebook>();
   private readonly timers = new Map<Notebook, NodeJS.Timeout>();
   private readonly stopping = new Map<Notebook, string>();
   private readonly pending = new Map<Notebook, Pending>();
@@ -155,7 +156,8 @@ export class Runs implements vscode.Disposable {
   }
 
   status(nb: Notebook) {
-    return { auto: this.enabled(nb), queued: this.pending.has(nb), stopping: this.stopping.has(nb), canStop: !!this.runningLoop(nb) };
+    return { auto: this.enabled(nb), queued: this.pending.has(nb), restoring: this.restoring.has(nb),
+      stopping: this.stopping.has(nb), canStop: !!this.runningLoop(nb) };
   }
 
   private show(nb: Notebook): void {
@@ -311,12 +313,16 @@ export class Runs implements vscode.Disposable {
     if (mode === 'partial') snap.warnings.unshift('Execution failed or stopped. Saved the available state, which may be incomplete.');
     if (mode !== 'manual' && offline) snap.warnings.unshift('Notebook snapshot only. ' + offline);
     const created = new Date();
+    const rollingKey = 'rolling:' + store.project + ':' + id;
+    const last = this.context.workspaceState.get<string[]>(rollingKey)?.[0];
+    const previous = last && kernel ? await store.read(last).catch(() => undefined) : undefined;
+    const prior = previous?.notebookId === id ? { folder: store.folder(previous.id), items: previous.items } : undefined;
     const run = await vscode.window.withProgress({
       location: auto ? vscode.ProgressLocation.Window : vscode.ProgressLocation.Notification,
       title: auto ? 'Auto-saving models…' : 'Saving run…',
     }, () => store.create(async (folder, runId) => {
       const empty = { items: [], warnings: [], versions: {} };
-      const result = items.length && kernel ? await this.python.save(kernel, folder, items).catch(e => {
+      const result = items.length && kernel ? await this.python.save(kernel, folder, items, prior).catch(e => {
         if (auto) throw e;
         // Preserve the snapshot even if a kernel exits or lacks access to local storage.
         return { ...empty, warnings: ['Notebook snapshot only. ' + message(e)] };
@@ -340,9 +346,8 @@ export class Runs implements vscode.Disposable {
       // Coalesce rapid reruns, especially sliders used alongside large models.
       const large = run.items.reduce((sum, item) => sum + item.size, 0) > 32 * 1024 ** 2;
       this.nextAuto.set(nb, Date.now() + (large ? 60000 : 10000));
-      const key = 'rolling:' + store.project + ':' + id;
-      const rolling = [run.id, ...this.context.workspaceState.get<string[]>(key, [])];
-      await this.context.workspaceState.update(key, rolling.slice(0, 3));
+      const rolling = [run.id, ...this.context.workspaceState.get<string[]>(rollingKey, [])];
+      await this.context.workspaceState.update(rollingKey, rolling.slice(0, 3));
       for (const old of rolling.slice(3)) await store.prune(old, id).catch(() => undefined);
     }
     await this.history?.refresh();
@@ -378,21 +383,28 @@ export class Runs implements vscode.Disposable {
         ? 'Saved models include their Python code, which can run when restored. ' : '';
       const nested = items.some(i => i.route)
         ? 'Missing containers become plain namespaces, dictionaries or lists. Run setup first to keep custom methods.\n\n' : '';
+      const randomness = items.some(i => i.format === 'rng')
+        ? 'Random generator state will reset the saved global random streams in this kernel.\n\n' : '';
       if (!await vscode.window.showWarningMessage('Restore into ' + path.basename(nb.uri.fsPath) + '?', {
-        modal: true, detail: (run.shared ? 'Someone shared this run with you. Only continue if you trust them.\n\n' : '') + transfer + nested + warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
+        modal: true, detail: (run.shared ? 'Someone shared this run with you. Only continue if you trust them.\n\n' : '') + transfer + nested + randomness + warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
           items.slice(0, 12).map(i => i.name).join(', ') + (items.length > 12 ? ' and ' + (items.length - 12) + ' more' : '') + '\n' + run.title,
       }, upload ? 'Upload and Restore' : 'Restore')) return;
       if (nb.isClosed || kernel.status !== 'idle') throw new Error('Kernel unavailable. Please try again.');
+      this.restoring.add(nb);
+      this.changed.fire();
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Restoring run…' },
         () => this.python.restore(kernel, folder, items, upload));
+      this.restoring.delete(nb);
+      this.changed.fire();
       const text = 'Restored ' + result.items.length + ' of ' + items.length + ' objects. ';
       if (result.warnings.length) {
         void vscode.window.showWarningMessage(text + 'Check the following items.', { modal: true, detail: result.warnings.join('\n') });
       } else {
         void vscode.window.showInformationMessage(text + (items.some(i => i.name === 'next_epoch')
-          ? 'Rerun the loop cell to continue from next_epoch.' : result.items.map(i => i.name).join(', ')));
+          ? 'Rerun the loop cell to continue from next_epoch.' : result.items.length <= 6 ? result.items.map(i => i.name).join(', ') : ''));
       }
     } finally {
+      if (this.restoring.delete(nb)) this.changed.fire();
       this.busy.delete(nb);
     }
   }

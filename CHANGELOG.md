@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- Check custom PyTorch code and layer structure before replacing weights, even when tensor shapes match.
+- Save numeric training histories, additional progress counters and random streams. Restore random streams last.
+- Retry interrupted Jupyter blocks at smaller sizes and detect expired transfers. Reuse unchanged checkpoint
+  files when possible and verify SHA-256 checksums for new local and remote objects.
+- Pause the panel’s Run buttons during restore. Reuse unchanged History manifests and stream large model reads.
+- Improve Keras detection for custom library folders and avoid loading the same network twice inside a restored wrapper.
+
 ## 0.5.5
 
 - Find fitted statsmodels results, such as OLS, logit and GLM.

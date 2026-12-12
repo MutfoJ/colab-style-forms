@@ -135,7 +135,8 @@
       const running = cell.runningFor !== undefined;
       const run = card.querySelector('button.run');
       if (run) {
-        const label = running ? 'Stop cell' : 'Run cell';
+        run.disabled = !!m.runs?.restoring && !running;
+        const label = running ? 'Stop cell' : run.disabled ? 'Waiting for restore' : 'Run cell';
         if (run.getAttribute('aria-label') !== label) {
           run.setAttribute('aria-label', label);
           run.title = running ? 'Stop cell (interrupt the kernel)' : label;
@@ -235,6 +236,14 @@
         () => send({ type: 'saveRun', notebook: m.notebook })),
       tool('history', 'History', 'Saved runs and automatic model checkpoints', () => send({ type: 'history', notebook: m.notebook })));
     actions.firstElementChild.disabled = !m.cells.length;
+    if (m.runs?.restoring) {
+      for (const button of Array.from(actions.children).slice(0, 3)) {
+        button.disabled = true;
+        button.title = 'Waiting for restore';
+      }
+      actions.children[2].replaceChildren(icon('sync'), h('span', {}, 'Restoring…'));
+      actions.children[2].setAttribute('aria-label', 'Restoring objects');
+    }
     if (m.runs?.queued) {
       actions.children[2].classList.add('queued');
       actions.children[2].setAttribute('aria-label', 'Cancel queued save');

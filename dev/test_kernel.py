@@ -240,6 +240,7 @@ def check(root):
     items = [i for i in saved["items"] if i["name"] != "locked"]
     result = second.call(action="restore", folder=str(run), marker="probe", items=items)
     print("restore warnings:", result["warnings"])
+    assert not result["warnings"], result["warnings"]
     second.run("import numpy as np")
     failures = 0
     for name, expression in checks.items():

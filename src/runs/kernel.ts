@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Artifact, bytes, Candidate, Result } from './store';
-import { remoteTransfer } from './remote';
+import { PriorRun, remoteTransfer } from './remote';
 
 export async function currentKernel(nb: vscode.NotebookDocument): Promise<Kernel | undefined> {
   const extension = vscode.extensions.getExtension<Jupyter>('ms-toolsai.jupyter');
@@ -32,7 +32,7 @@ export class Python {
     return this.invoke(kernel, { action: 'probe', folder, marker: 'manifest.json' });
   }
 
-  async save(kernel: Kernel, folder: string, items: Candidate[]): Promise<Result> {
+  async save(kernel: Kernel, folder: string, items: Candidate[], prior?: PriorRun): Promise<Result> {
     const marker = randomUUID();
     const probe = path.join(folder, marker);
     await fs.writeFile(probe, '', { flag: 'wx' });
@@ -40,7 +40,7 @@ export class Python {
       if (await this.invoke(kernel, { action: 'probe', folder, marker })) {
         return await this.invoke(kernel, { action: 'save', items, folder, marker });
       }
-      return await this.remote(kernel, 'save', folder, items);
+      return await this.remote(kernel, 'save', folder, items, prior);
     } finally {
       await fs.unlink(probe);
     }
@@ -52,7 +52,7 @@ export class Python {
       : this.invoke(kernel, { action: 'restore', items, folder, marker: 'manifest.json' });
   }
 
-  private remote(kernel: Kernel, action: 'save' | 'restore', folder: string, items: Candidate[]): Promise<Result> {
+  private remote(kernel: Kernel, action: 'save' | 'restore', folder: string, items: Candidate[], prior?: PriorRun): Promise<Result> {
     const title = action === 'save' ? 'Downloading objects from Python' : 'Uploading objects to Python';
     return Promise.resolve(vscode.window.withProgress({
       location: vscode.ProgressLocation.Notification, title, cancellable: true,
@@ -67,7 +67,7 @@ export class Python {
             previous = percent;
           }
         },
-      });
+      }, prior);
     }));
   }
 
@@ -75,7 +75,15 @@ export class Python {
     this.source ??= await fs.readFile(path.join(this.extension.fsPath, 'runtime', 'runs.py'), 'utf8');
     const marker = randomUUID();
     const literal = JSON.stringify(JSON.stringify(request));
-    const code = `exec(${JSON.stringify(this.source)}, {"namespace": globals(), "marker": "${marker}", "request": __import__("json").loads(${literal})})`;
+    const { session, action } = request as { session?: string; action?: string };
+    const args = `__import__("json").loads(${literal})`;
+    // The transfer owns a short-lived Python helper. A restarted kernel loses that
+    // helper, so subsequent blocks cannot accidentally continue in a new session.
+    const code = session && action !== 'begin'
+      ? `(lambda ns: getattr(ns.get(${JSON.stringify('_colab_forms_' + session)}), "dispatch", `
+        + `lambda *_: print('${marker}{"error":"Transfer expired. Reconnect the kernel and try again."}${marker}'))`
+        + `(${args}, ns, "${marker}"))(getattr(getattr(__import__("sys").modules.get("IPython"), "get_ipython", lambda: None)(), "user_ns", globals()))`
+      : `exec(${JSON.stringify(this.source)}, {"namespace": globals(), "marker": "${marker}", "request": ${args}})`;
     const token = new vscode.CancellationTokenSource();
     let output = '';
     try {

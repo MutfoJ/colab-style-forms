@@ -110,12 +110,65 @@ class RunTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "filename"):
                 request("write", file="../object-0.json", offset=0, data="MQ==")
             request("write", file="object-0.json", offset=0, data="MQ==")
+            self.assertEqual(request("write", file="object-0.json", offset=0, data="MQ=="), 1)
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                request("write", file="object-0.json", offset=0, data="Mg==")
             with self.assertRaisesRegex(ValueError, "Out-of-order"):
                 request("write", file="object-0.json", offset=2, data="MQ==")
         finally:
             request("end")
         with self.assertRaisesRegex(ValueError, "expired"):
             request("read", file="object-0.json", offset=0, length=1)
+
+    def test_same_size_corruption(self):
+        item, = self.save(dict(next_epoch=4))
+        (self.folder / item["file"]).write_text("5")
+        self.assertIn("checksum", self.transfer("restore", {}, [item])["warnings"][0])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
+    def test_forward_changed_but_parameter_shapes_match(self):
+        import torch
+        class Network(torch.nn.Linear):
+            def forward(self, x):
+                return super().forward(x)
+        saved = self.save(dict(net=Network(2, 1)))
+        class Network(torch.nn.Linear):
+            def forward(self, x):
+                return -super().forward(x)
+        other = Network(2, 1)
+        before = other.weight.clone()
+        result = self.transfer("restore", dict(net=other), saved)
+        self.assertIn("architecture", result["warnings"][0])
+        self.assertFalse(result["items"])
+        torch.testing.assert_close(other.weight, before)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
+    def test_stochastic_resume(self):
+        import torch
+        import numpy as np
+        import random
+        def setup():
+            net = torch.nn.Linear(3, 1)
+            return dict(model=net, optimizer=torch.optim.Adam(net.parameters()), history=[0.1],
+                        rng=np.random.default_rng(632), bad_epochs=1)
+        def step(ns):
+            x = torch.randn(4, 3) * random.random() + np.random.rand() + ns["rng"].random()
+            ns["optimizer"].zero_grad()
+            loss = ns["model"](x).square().mean()
+            loss.backward()
+            ns["optimizer"].step()
+            ns["history"].append(loss.item())
+        original = setup()
+        step(original)
+        items = run(dict(action="scan"), original)["items"]
+        saved = self.transfer("save", original, items)
+        self.assertFalse(saved["warnings"])
+        step(original)
+        fresh = setup()
+        self.assertFalse(self.transfer("restore", fresh, saved["items"])["warnings"])
+        step(fresh)
+        self.assertEqual(fresh["history"], original["history"])
+        torch.testing.assert_close(original["model"].weight, fresh["model"].weight, rtol=0, atol=0)
 
     def test_nested_paths_and_limits(self):
         class Experiment:

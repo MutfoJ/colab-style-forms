@@ -15,6 +15,7 @@ import symtable
 import sys
 import sysconfig
 import tempfile
+import textwrap
 import types
 import zipfile
 from collections import OrderedDict, defaultdict, deque
@@ -69,6 +70,12 @@ def describe(name, value):
     elif ("numpy", "ndarray") in classes and not value.dtype.hasobject:
         group, fmt, size = "Arrays", "npy", int(value.nbytes)
         kind += " " + " × ".join(map(str, value.shape))
+    elif ("numpy", "Generator") in classes and type(value.bit_generator).__name__ in ("PCG64", "PCG64DXSM"):
+        group, fmt = "Training", "generator"
+        kind = type(value.bit_generator).__name__
+    elif training_history(name, value):
+        group, fmt = "Training", "metrics"
+        kind = "Metric history"
     elif type(value) in (int, float, bool) and (type(value) is not float or math.isfinite(value)):
         group = "Training" if name in COUNTERS else "Numbers"
         fmt = "json"
@@ -84,6 +91,12 @@ def is_local(cls):
     """Defined in the notebook or in a project file, so a fresh kernel won't know it."""
     if cls.__module__ == "__main__":
         return True
+    # Libraries installed into a custom target directory are still external.
+    if cls.__module__.partition(".")[0] in {
+        "keras", "tensorflow", "tf_keras", "torch", "numpy", "pandas", "sklearn",
+        "cloudpickle", "skops", "lightgbm", "xgboost", "catboost", "statsmodels",
+    }:
+        return False
     file = getattr(sys.modules.get(cls.__module__), "__file__", None)
     if not file or "site-packages" in file or "dist-packages" in file:
         return False
@@ -122,8 +135,27 @@ def valid_name(name):
 
 DEPTH, WIDTH, VISITS, LIMIT = 8, 256, 8192, 600
 MAPPINGS = (dict, OrderedDict, defaultdict)
-COUNTERS = {"next_epoch", "global_step", "epoch", "step", "best_loss"}
+COUNTERS = {"next_epoch", "global_step", "epoch", "step", "best_loss", "best_epoch",
+            "best_score", "bad_epochs", "epochs_no_improve", "patience_counter", "batches_seen",
+            "sampler_epoch", "batch_idx", "next_batch"}
 STATS = {"mean", "sd", "std", "lower", "upper", "scale", "unit_mean", "unit_sd", "covariates"}
+
+
+def training_history(name, value):
+    if type(value) not in (dict, list) or not re.search(
+            r"(?:^|[._])(?:history|losses|metrics|accuracies)$", name.lower()):
+        return False
+    if type(value) is dict and (len(value) > 128 or not all(valid_name(k) for k in value)):
+        return False
+    columns = value.values() if type(value) is dict else [value]
+    count = 0
+    for column in columns:
+        if type(column) is not list:
+            return False
+        count += len(column)
+        if count > 100000 or not all(type(x) in (int, float) and math.isfinite(x) for x in column):
+            return False
+    return count > 0
 
 
 def is_weights(value):
@@ -314,10 +346,13 @@ def assign(parent, key, value):
 suffixes = dict(torch="pt", optimizer="pt", scheduler="pt", keras="keras", xgboost="ubj",
                 tensor="pt", weights="pt", booster="ubj",
                 model="zip", skops="skops", joblib="joblib", parquet="parquet", csv="csv",
-                npy="npy", json="json", history="json")
+                npy="npy", json="json", history="json", metrics="json", rng="json", generator="json")
 
 # Plain instructions for clients reading manifest.json. The extension never executes them.
 loaders = {
+    "rng": "Restore global random streams last, after loading models and training state.",
+    "generator": "Assign the saved state to the matching NumPy bit generator, then use numpy.random.Generator.",
+    "metrics": "Read the training history as JSON.",
     "model": "Unzip it. RELOAD.md explains how to reload the model, source.py has its code and weights.pt its weights.",
     "weights": "Load with torch.load(path, map_location='cpu', weights_only=True), then call model.load_state_dict(weights).",
     "tensor": "torch.load(path, map_location='cpu', weights_only=True)",
@@ -442,7 +477,8 @@ def read(path, replace):
         for name in ("weights.pt", "extra.pt"):
             if name in names:
                 import torch
-                tensors.update(torch.load(io.BytesIO(archive.read(name)), map_location="cpu", weights_only=True))
+                with archive.open(name) as stream:
+                    tensors.update(torch.load(stream, map_location="cpu", weights_only=True))
 
         def usable(device):
             import torch
@@ -841,36 +877,40 @@ def reload_notes(file, item, value, weights, arrays, facts, source, note):
     return "\n".join(lines) + "\n"
 
 
-def check_xgboost(data):
+def check_xgboost(stream):
     """Older versions load newer models without an error, then predict wrong values."""
-    match = re.search(rb"version\[#L\0{7}\x03[iU](.)[iU](.)[iU](.)", data, re.S)
-    if match is None:
-        return
-    import xgboost
-    saved = [part[0] for part in match.groups()]
-    if saved[:2] > [int(n) for n in re.findall(r"\d+", xgboost.__version__)[:2]]:
-        raise ValueError(f"Saved with XGBoost {'.'.join(map(str, saved))}. Version {xgboost.__version__} here can load it but predict "
-                         "wrong values. Update xgboost, restart the kernel and restore again")
+    tail = b""
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        data = tail + chunk
+        tail = data[-32:]
+        for match in re.finditer(rb"version\[#L\0{7}\x03[iU](.)[iU](.)[iU](.)", data, re.S):
+            import xgboost
+            saved = [part[0] for part in match.groups()]
+            if saved[:2] > [int(n) for n in re.findall(r"\d+", xgboost.__version__)[:2]]:
+                raise ValueError(f"Saved with XGBoost {'.'.join(map(str, saved))}. Version {xgboost.__version__} here can load it but predict "
+                                 "wrong values. Update xgboost, restart the kernel and restore again")
 
 
 def restore_bundle(item, path, target):
-    if is_module(target) and type(target).__name__ == item["kind"]:
-        import io
+    if is_module(target) and not is_keras(target):
+        if type(target).__name__ != item["kind"] or not item.get("architecture"):
+            raise ValueError("Cannot verify the existing model. Restore into an empty variable in a fresh kernel")
+        if architecture(target) != item["architecture"]:
+            raise ValueError("The model architecture or forward code changed. Restore in a fresh kernel")
         import torch
         with zipfile.ZipFile(path) as archive:
-            state = torch.load(io.BytesIO(archive.read("weights.pt")), map_location="cpu", weights_only=True)
+            with archive.open("weights.pt") as stream:
+                state = torch.load(stream, map_location="cpu", weights_only=True)
         if same_shapes(state, target.state_dict()):
             target.load_state_dict(state)  # The object exists, so no saved code has to run.
             return target
-        if not item.get("auto"):
-            raise ValueError("The model architecture differs from this checkpoint")
+        raise ValueError("The model architecture differs from this checkpoint")
     if not item.get("auto"):
         raise ValueError(f"Run the setup cell that creates {item['name']} ({item['kind']}) first, or follow RELOAD.md in {item['file']}")
     with zipfile.ZipFile(path) as archive:
-        data = archive.read("model.pkl") if "model.pkl" in archive.namelist() else b""
-    if b"xgboost" in data:
-        check_xgboost(data)
-    del data
+        if "model.pkl" in archive.namelist():
+            with archive.open("model.pkl") as stream:
+                check_xgboost(stream)
     try:
         restored = load(path)
         if is_local(type(restored)):
@@ -889,14 +929,87 @@ def restore_bundle(item, path, target):
         raise ValueError(f"{type(exc).__name__} {str(exc)[:120]}. Rebuild it with RELOAD.md in {item['file']}") from exc
 
 
+def architecture(model):
+    """Conservative in-place compatibility check. Ignore source locations and parameter values."""
+    digest = hashlib.sha256()
+    methods = set()
+    for path, layer in model.named_modules(remove_duplicate=False):
+        cls = type(layer)
+        digest.update(repr((path, cls.__module__, cls.__qualname__, layer.extra_repr())).encode())
+        if cls in methods:
+            continue
+        methods.add(cls)
+        for base in cls.__mro__:
+            if not is_local(base):
+                continue
+            for name, fn in sorted(vars(base).items()):
+                if isinstance(fn, (classmethod, staticmethod)):
+                    fn = fn.__func__
+                if not inspect.isfunction(fn):
+                    continue
+                try:
+                    body = ast.dump(ast.parse(textwrap.dedent(inspect.getsource(fn))))
+                except (OSError, TypeError, SyntaxError):
+                    code = fn.__code__
+                    body = repr((sys.version_info[:2], code.co_code, code.co_names, code.co_consts))
+                digest.update((name + body).encode())
+    return digest.hexdigest()
+
+
 def same_shapes(state, current):
     return state.keys() == current.keys() and all(
         getattr(v, "shape", None) == getattr(current[k], "shape", None) for k, v in state.items())
 
 
+RNG_NAME = "Random generator state"
+
+
+def random_state():
+    import random
+    states = {"python": random.getstate()}
+    if "numpy" in sys.modules:
+        import numpy as np
+        kind, keys, pos, cached, sample = np.random.get_state()
+        states["numpy"] = [kind, keys.tolist(), pos, cached, sample]
+    if "torch" in sys.modules:
+        import torch
+        states["torch"] = torch.get_rng_state().tolist()
+        if torch.cuda.is_initialized():
+            states["cuda"] = [s.tolist() for s in torch.cuda.get_rng_state_all()]
+    return states
+
+
+def restore_random(states):
+    import random
+    version, keys, sample = states["python"]
+    python_state = (version, tuple(keys), sample)
+    random.Random().setstate(python_state)
+    if "numpy" in states:
+        import numpy as np
+        np.random.RandomState().set_state(tuple(states["numpy"]))
+    if "torch" in states:
+        import torch
+        cpu = torch.tensor(states["torch"], dtype=torch.uint8, device="cpu")
+        torch.Generator(device="cpu").set_state(cpu)
+        if "cuda" in states and len(states["cuda"]) != torch.cuda.device_count():
+            raise ValueError("CUDA device count changed. Random streams were left unchanged")
+    if "cuda" in states:
+        devices = [torch.tensor(s, dtype=torch.uint8, device="cpu") for s in states["cuda"]]
+        for i, state in enumerate(devices):
+            torch.Generator(device="cuda:" + str(i)).set_state(state)
+        torch.cuda.set_rng_state_all(devices)
+    if "torch" in states:
+        torch.set_rng_state(cpu)
+    if "numpy" in states:
+        np.random.set_state(tuple(states["numpy"]))
+    random.setstate(python_state)
+
+
 def save(item, value, path):
     fmt = item["format"]
     if fmt == "model":
+        if is_module(value) and not is_keras(value):
+            item["architecture"] = architecture(value)
         return save_bundle(item, value, path)
     if fmt in ("torch", "optimizer", "scheduler"):
         import torch
@@ -937,7 +1050,9 @@ def save(item, value, path):
         np.save(path, value, allow_pickle=False)
     elif fmt == "history":
         path.write_text(json.dumps(value.history, default=float), encoding="utf-8")
-    elif fmt == "json":
+    elif fmt == "generator":
+        path.write_text(json.dumps(value.bit_generator.state), encoding="utf-8")
+    elif fmt in ("json", "metrics", "rng"):
         path.write_text(json.dumps(value, allow_nan=False), encoding="utf-8")
 
 
@@ -974,7 +1089,8 @@ def restore(item, path, target):
             raise ValueError("Expected tensor")
         return result
     if fmt in ("booster", "xgboost"):
-        check_xgboost(path.read_bytes())
+        with path.open("rb") as stream:
+            check_xgboost(stream)
     if fmt == "booster":
         import xgboost as xgb
         result = xgb.Booster()
@@ -1005,7 +1121,13 @@ def restore(item, path, target):
     if fmt == "npy":
         import numpy as np
         return np.load(path, allow_pickle=False)
-    if fmt in ("json", "history"):
+    if fmt == "generator":
+        import numpy as np
+        kind = {"PCG64": np.random.PCG64, "PCG64DXSM": np.random.PCG64DXSM}[item["kind"]]
+        bit = kind()
+        bit.state = json.loads(path.read_text(encoding="utf-8"))
+        return np.random.Generator(bit)
+    if fmt in ("json", "history", "metrics", "rng"):
         return json.loads(path.read_text(encoding="utf-8"))
     raise ValueError("Unsupported format")
 
@@ -1027,7 +1149,9 @@ def transfer(request, namespace):
     if action == "begin":
         if key in namespace:
             raise ValueError("Transfer already exists")
-        namespace[key] = tempfile.TemporaryDirectory(prefix="colab-forms-")
+        temp = tempfile.TemporaryDirectory(prefix="colab-forms-")
+        temp.dispatch = dispatch
+        namespace[key] = temp
         return True
     if action == "end":
         temp = namespace.pop(key, None)
@@ -1046,19 +1170,27 @@ def transfer(request, namespace):
     if path.is_symlink():
         raise ValueError("Linked files are unsupported")
     offset = request["offset"]
+    if type(offset) is not int or offset < 0:
+        raise ValueError("Invalid offset")
     if action == "read":
         with path.open("rb") as stream:
             stream.seek(offset)
-            data = stream.read(min(max(0, request["length"]), 512 * 1024))
+            data = stream.read(min(max(0, request["length"]), 1536 * 1024))
         return base64.b64encode(data).decode("ascii")
     if action == "write":
         data = base64.b64decode(request["data"], validate=True)
-        if len(data) > 512 * 1024:
+        if len(data) > 1536 * 1024:
             raise ValueError("Block too large")
-        with path.open("xb" if offset == 0 else "ab") as stream:
-            if stream.tell() != offset:
+        with path.open("r+b" if path.exists() else "x+b") as stream:
+            length = stream.seek(0, 2)
+            if offset > length:
                 raise ValueError("Out-of-order transfer")
-            return stream.write(data)
+            # A lost acknowledgement can cause a repeat at a smaller block size.
+            stream.seek(offset)
+            overlap = min(length - offset, len(data))
+            if stream.read(overlap) != data[:overlap]:
+                raise ValueError("Conflicting transfer retry")
+            return overlap + stream.write(data[overlap:])
     raise ValueError("Unknown transfer action")
 
 
@@ -1066,7 +1198,10 @@ def run(request, namespace):
     action = request["action"]
     if action == "scan":
         warnings = []
-        return dict(items=list(scan(namespace, warnings)), warnings=warnings)
+        items = list(scan(namespace, warnings))
+        if any(i["group"] == "Models" for i in items):
+            items.append(dict(name=RNG_NAME, group="Training", format="rng", kind="Python, NumPy and PyTorch when active"))
+        return dict(items=items, warnings=warnings)
     if "session" in request:
         return transfer(request, namespace)
     folder = Path(request["folder"])
@@ -1087,16 +1222,25 @@ def objects(request, namespace, folder):
                    "lightgbm", "catboost", "statsmodels", "cloudpickle"):
         if module in sys.modules:
             result["versions"][module] = str(getattr(sys.modules[module], "__version__", "?"))
-    for i, item in enumerate(request["items"]):
+    # Capture streams before serialization and restore them last, after model construction.
+    ordered = sorted(request["items"], key=lambda it: it["format"] == "rng", reverse=action == "save")
+    loaded_wrappers = set()
+    for i, item in enumerate(ordered):
         name, fmt = item["name"], item["format"]
         try:
-            route = item.get("route", [name])
-            if not isinstance(route, list) or not route or label(route) != name:
-                raise ValueError("Invalid variable path")
-            parent, key, attach = location(namespace, route, action == "restore")
-            value = lookup(parent, key)
+            if fmt == "rng":
+                if name != RNG_NAME or "route" in item:
+                    raise ValueError("Invalid random state")
+                value = random_state() if action == "save" else None
+                route = [name]
+            else:
+                route = item.get("route", [name])
+                if not isinstance(route, list) or not route or label(route) != name:
+                    raise ValueError("Invalid variable path")
+                parent, key, attach = location(namespace, route, action == "restore")
+                value = lookup(parent, key)
             if action == "save":
-                updated = describe(name, value)
+                updated = dict(item) if fmt == "rng" else describe(name, value)
                 if not updated or updated["format"] != fmt or updated["kind"] != item["kind"]:
                     raise ValueError("Variable changed. Choose it again.")
                 if len(route) > 1:
@@ -1111,11 +1255,10 @@ def objects(request, namespace, folder):
                     result["warnings"].append(name + " · " + note)
                 if "layout" in saved:
                     saved["load"] += " Built-in layers in order: " + ", ".join(saved["layout"]) + "."
-                if "session" in request:
-                    saved["sha256"] = digest(path)
+                saved["sha256"] = digest(path)
                 result["items"].append(saved)
             elif action == "restore":
-                if item["group"] == "Training" and fmt in ("optimizer", "scheduler", "json") and result["warnings"]:
+                if item["group"] == "Training" and fmt in ("optimizer", "scheduler", "json", "rng") and result["warnings"]:
                     raise ValueError("Skipped training state after an earlier restore error")
                 file = item["file"]
                 if not re.fullmatch(r"object-\d+\." + suffixes[fmt], file):
@@ -1124,18 +1267,28 @@ def objects(request, namespace, folder):
                 if path.is_symlink() or not path.is_file() or path.stat().st_size != item["size"]:
                     raise ValueError("File missing or changed")
                 if ("session" in request or "sha256" in item) and digest(path) != item.get("sha256"):
-                    raise ValueError("File checksum mismatch")
+                    raise ValueError("File changed (checksum mismatch)")
+                # The full wrapper already supplied this child, including non-persistent
+                # buffers and tied weights. Don't overwrite it with its standalone export.
+                if value is not None and any(label(route[:n]) in loaded_wrappers for n in range(1, len(route))):
+                    result["items"].append(item)
+                    continue
                 restored = restore(item, path, value)
-                assign(parent, key, restored)
-                if attach:
-                    assign(*attach)
+                if fmt == "rng":
+                    restore_random(restored)
+                else:
+                    assign(parent, key, restored)
+                    if attach:
+                        assign(*attach)
+                    if fmt == "model" and restored is not value:
+                        loaded_wrappers.add(name)
                 result["items"].append(item)
         except Exception as exc:
             result["warnings"].append(f"{name} · {type(exc).__name__} {str(exc)[:240]}")
     return result
 
 
-if "request" in globals():
+def dispatch(request, namespace, marker):
     try:
         # A hosted kernel may wrap the execution request in its own namespace.
         shell = getattr(sys.modules.get("IPython"), "get_ipython", lambda: None)()
@@ -1144,3 +1297,7 @@ if "request" in globals():
     except Exception as error:
         response = {"error": str(error)[:350]}
     print(marker + json.dumps(response, ensure_ascii=True) + marker, flush=True)
+
+
+if "request" in globals():
+    dispatch(request, namespace, marker)
