@@ -70,6 +70,23 @@ settles, the extension uses your previous choices, with defaults for newly detec
 to cancel. For unattended saves, grant Jupyter access during a first manual save before stepping away. If a
 cell fails or is interrupted, the extension tries to keep a **Partial run** with whatever is available.
 
+### Share a run
+
+Click **Share** on a saved run and choose where to create the zip. Send it by email, chat or a cloud drive link.
+
+| In the zip | What it is for |
+|---|---|
+| `Results.html` | Every saved plot, table and text output on one page. Opens in any browser, even offline |
+| `notebook.ipynb` | The notebook with its outputs, for Jupyter, Google Colab or VS Code |
+| `saved-run` | The saved models and data, with notes on loading them in Python |
+
+Someone with this extension can open a notebook, choose **Saved Runs → Load shared run**, pick the zip and click
+**Restore**. Loading a zip doesn't run any of its code. Restoring a model can, so only restore runs from people you trust.
+
+The zip is created on your computer and nothing is uploaded. Before creating it, the extension looks for passwords, keys
+and your user name in folder paths, and offers to hide them in the shared copy. It can't look inside plots, models and
+data files, so check those yourself.
+
 ### Reload a model without training again
 
 Each PyTorch model, and each notebook class with a `predict` method, is saved as one zip with its weights **and**
@@ -116,6 +133,8 @@ kernel access. This workflow runs inside VS Code and does not require mounting G
 - **Restore** loads selected objects into the notebook named at the top. Start its Python kernel by running a setup
   cell first. To use a run from a different notebook in the same project, switch to **All notebooks**.
   Review the destination and variable names before confirming. A restore can partially succeed.
+- **Share** creates one zip to send to someone. See [Share a run](#share-a-run).
+- **Load shared run** adds a run from a zip someone sent you. Click **Restore** to use its models and data.
 - **Copy path** copies the absolute path to `manifest.json`. Give it to an assistant with access to the project.
   The manifest lists the saved files, variable names, load instructions, library versions, parameters and warnings.
   For example, ask it to use the saved array and plotting code to redraw a chart. Select the underlying data
@@ -170,7 +189,7 @@ Random generators, data-loader positions, custom callbacks and other application
 | Common XGBoost estimators | Native `.ubj` booster and the estimator class name. |
 | pandas DataFrames | Parquet when an engine is available, otherwise CSV with an index. CSV can change types. |
 | NumPy arrays and numbers | `.npy` without pickle for non-object arrays. Python numbers and booleans use JSON. |
-| Notebook source and output | Current source in `source.ipynb` and separate PNG, JPEG and text files. Outputs are capped at 64 MB and 1,000 items per run. |
+| Notebook source and output | Current source in `source.ipynb` and separate PNG, JPEG, HTML table and text files. Outputs are capped at 64 MB and 1,000 items per run. |
 
 Runs live under `.colab-forms/runs/` in the workspace folder, or beside the notebook when opened alone.
 Save the notebook after the first capture to persist its `colabFormsId` metadata. Renaming it within the project

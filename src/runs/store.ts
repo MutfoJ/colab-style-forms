@@ -38,13 +38,16 @@ export interface Run extends Result {
   title: string;
   created: string;
   auto: boolean;
+  /** Loaded from a zip someone sent. */
+  shared?: boolean;
   source: 'source.ipynb';
   sourceBytes: number;
   params: { cell: number; name: string; value: string }[];
   outputs: Output[];
 }
 export const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const maxManifest = 4 * 1024 * 1024;
+export const extensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'text/html': 'html', 'text/plain': 'txt' };
+export const maxManifest = 4 * 1024 * 1024;
 
 export function bytes(n: number): string {
   if (n < 1024) return n + ' B';
@@ -79,8 +82,8 @@ export function validRun(run: Run, id: string): boolean {
     && Array.isArray(run.items) && run.items.every(a => a && string(a.file) && /^object-\d+\.[a-z0-9]+$/.test(a.file)
       && (a.sha256 === undefined || (string(a.sha256) && /^[a-f0-9]{64}$/.test(a.sha256)))
       && size(a.size) && string(a.kind) && string(a.group) && string(a.format) && string(a.name))
-    && Array.isArray(run.outputs) && run.outputs.every(o => o && string(o.file) && /^output-\d+\.(png|jpg|txt)$/.test(o.file)
-      && size(o.size) && size(o.cell) && o.cell > 0 && ['image/png', 'image/jpeg', 'text/plain'].includes(o.mime));
+    && Array.isArray(run.outputs) && run.outputs.every(o => o && string(o.file) && /^output-\d+\.(png|jpg|html|txt)$/.test(o.file)
+      && size(o.size) && size(o.cell) && o.cell > 0 && Object.hasOwn(extensions, o.mime));
 }
 
 export async function plainFile(file: string, limit: number): Promise<void> {
@@ -146,10 +149,9 @@ export class Store {
     return { runs: runs.sort((a, b) => b.created.localeCompare(a.created)), skipped };
   }
 
-  async create(build: (folder: string, id: string) => Promise<Run>): Promise<Run> {
+  async create(build: (folder: string, id: string) => Promise<Run>, id: string = randomUUID()): Promise<Run> {
     await this.check(true);
-    const id = randomUUID();
-    const temp = path.join(this.root, '.saving-' + id);
+    const temp = path.join(this.root, '.saving-' + randomUUID());
     await fs.mkdir(temp);
     try {
       const run = await build(temp, id);

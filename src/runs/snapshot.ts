@@ -2,7 +2,8 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { parseForm } from '../core/parser';
-import { Output, Run, plainFile } from './store';
+import { cleanTable } from '../core/table';
+import { extensions, Output, Run, plainFile } from './store';
 
 export type Executions = WeakMap<vscode.NotebookCell, { source: string; order: number }>;
 
@@ -27,7 +28,10 @@ export function snapshot(nb: vscode.NotebookDocument, executed: Executions, incl
     if (includeOutputs) {
       for (const output of cell.outputs) {
         const image = output.items.find(i => ['image/png', 'image/jpeg'].includes(i.mime));
-        const items = image ? [image] : output.items.filter(i =>
+        // A styled table's plain text is only its object name, so keep the HTML of every table.
+        const html = image ? undefined : output.items.find(i => i.mime === 'text/html' && i.data.byteLength <= 8 * 1024 ** 2);
+        const table = html && cleanTable(Buffer.from(html.data).toString());
+        const items = image ? [image] : table ? [{ mime: 'text/html', data: Buffer.from(table) }] : output.items.filter(i =>
           i.mime === 'text/plain' || i.mime === 'application/vnd.code.notebook.error' || /\.(stdout|stderr)$/.test(i.mime));
         if (!items.length) skipped++;
         for (const item of items) {
@@ -37,8 +41,8 @@ export function snapshot(nb: vscode.NotebookDocument, executed: Executions, incl
             continue;
           }
           total += size;
-          const ext = image ? image.mime === 'image/png' ? 'png' : 'jpg' : 'txt';
-          const info = { file: 'output-' + outputs.length + '.' + ext, size, cell: number, mime: image?.mime ?? 'text/plain' };
+          const mime = image || table ? item.mime : 'text/plain';
+          const info = { file: 'output-' + outputs.length + '.' + extensions[mime], size, cell: number, mime };
           outputs.push({ info, data: item.data });
         }
       }
@@ -75,8 +79,9 @@ export async function openCopy(folder: string, run: Run): Promise<void> {
   for (const output of run.outputs) {
     const file = path.join(folder, output.file);
     await plainFile(file, remaining);
-    const data = await fs.readFile(file);
+    let data = await fs.readFile(file);
     remaining -= data.length;
+    if (output.mime === 'text/html') data = Buffer.from(cleanTable(data.toString()) ?? '');
     cells[output.cell - 1].outputs.push(new vscode.NotebookCellOutput([new vscode.NotebookCellOutputItem(data, output.mime)]));
   }
   const doc = await vscode.workspace.openNotebookDocument('jupyter-notebook', new vscode.NotebookData(cells));

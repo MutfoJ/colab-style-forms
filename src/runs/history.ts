@@ -4,6 +4,8 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { plainFile, references, Run, Store } from './store';
 import { openCopy } from './snapshot';
+import { cleanTable } from '../core/table';
+import { chooseShared, shareRun } from './share';
 
 interface Actions {
   save(): Promise<void>;
@@ -52,6 +54,7 @@ export class History implements vscode.Disposable {
 <div class="line filters"><input type="search" id="search" aria-label="Search saved runs" placeholder="Search runs, models, parameters…">
 <select id="scope" aria-label="Filter by notebook"><option value="this">This notebook</option><option value="all">All notebooks</option></select></div>
 </header><main><div class="line"><span id="total" role="status"></span>
+<button id="load" title="Add a run from a zip someone shared with you"><i class="codicon codicon-cloud-download"></i>Load shared run</button>
 <button id="paths" title="Copy every matching run and manifest path for an AI assistant"><i class="codicon codicon-copy"></i>Copy paths</button>
 <button id="loop" title="Copy a Python loop with Save &amp; Stop support"><i class="codicon codicon-code"></i>Loop template</button></div>
 <section id="runs"></section></main>
@@ -81,6 +84,20 @@ export class History implements vscode.Disposable {
       case 'save': return this.actions.save();
       case 'auto': return this.actions.auto();
       case 'loop': return this.actions.loop();
+      case 'load': {
+        const loaded = await chooseShared(this.store);
+        if (!loaded) return;
+        await this.refresh();
+        const { run, existed } = loaded;
+        void this.panel?.webview.postMessage({ type: 'reveal', id: run.id });
+        const canRestore = run.items.length && this.actions.state().notebook;
+        const choice = await vscode.window.showInformationMessage((existed ? 'Already in Saved Runs: ' : 'Loaded ') + run.title + '. '
+          + (canRestore ? 'Restore its models and data into your notebook?' : 'Open a copy to see the notebook and its outputs.'),
+          ...(canRestore ? ['Restore', 'Open Copy'] : ['Open Copy']));
+        if (choice === 'Restore') return this.actions.restore(run);
+        if (choice === 'Open Copy') return openCopy(this.store.folder(run.id), run);
+        return;
+      }
       case 'paths': {
         if (!Array.isArray(m.ids)) return;
         const ids = new Set(m.ids);
@@ -97,6 +114,7 @@ export class History implements vscode.Disposable {
     switch (m.type) {
       case 'restore': return this.actions.restore(run);
       case 'open': return openCopy(folder, run);
+      case 'share': return shareRun(this.store, run);
       case 'copy':
         await vscode.env.clipboard.writeText(path.join(folder, 'manifest.json'));
         vscode.window.setStatusBarMessage('$(check) Copied manifest path', 3000);
@@ -111,6 +129,7 @@ export class History implements vscode.Disposable {
         await plainFile(file, 8 * 1024 ** 2);
         const data = await fs.readFile(file);
         const value = output.mime === 'text/plain' ? data.subarray(0, 4096).toString()
+          : output.mime === 'text/html' ? cleanTable(data.toString()) ?? ''
           : 'data:' + output.mime + ';base64,' + data.toString('base64');
         void this.panel?.webview.postMessage({ type: 'preview', id: run.id, file: output.file, value });
         break;

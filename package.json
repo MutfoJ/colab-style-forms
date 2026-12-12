@@ -1,8 +1,8 @@
 {
   "name": "colab-style-forms",
   "displayName": "Colab-Style Forms",
-  "description": "Colab # @param forms in the right sidebar. Run or stop cells, save models from local or remote Jupyter and copy run paths for AI.",
-  "version": "0.4.3",
+  "description": "Colab # @param forms in the right sidebar. Run or stop cells, save models from local or remote Jupyter and share runs as a zip.",
+  "version": "0.5.0",
   "publisher": "DFV",
   "license": "MIT",
   "icon": "media/icon.png",

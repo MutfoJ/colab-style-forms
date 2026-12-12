@@ -50,6 +50,10 @@ article:focus-within { border-color: var(--vscode-focusBorder); }
 .preview { margin-top: 9px; }
 .preview img { display: block; max-width: 100%; max-height: 340px; border-radius: 4px; }
 .preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+.preview:has(table) { max-height: 340px; overflow: auto; }
+.preview table { border-collapse: collapse; }
+.preview caption { text-align: left; font-weight: 600; padding-bottom: 6px; }
+.preview :is(th, td) { padding: 3px 9px; text-align: right; border-bottom: 1px solid var(--border); }
 .empty { padding: 40px 10px; text-align: center; }
 .empty .codicon { font-size: 32px; color: var(--accent); margin-bottom: 12px; }
 .empty p { margin: 6px auto; max-width: 34em; color: var(--muted); }

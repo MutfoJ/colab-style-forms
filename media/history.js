@@ -78,7 +78,7 @@
           post('preview', run.id, output.file);
         }
       };
-      select.value = (run.outputs.find(o => o.mime.startsWith('image/')) || run.outputs[0]).file;
+      select.value = (run.outputs.find(o => o.mime.startsWith('image/')) || run.outputs.find(o => o.mime === 'text/html') || run.outputs[0]).file;
       select.onchange = load;
       group.append(select, preview);
       load();
@@ -92,14 +92,16 @@
 
   function card(run) {
     const article = node('article');
+    article.id = 'run-' + run.id;
     const toggle = node('button', 'heading');
     const text = node('div', 'title');
     text.append(node('h2', '', run.title));
     const meta = [run.notebook, size(total(run))];
+    if (run.shared) meta.push('Shared with you');
     if (!/^(Auto-save|Checkpoint|Partial run|Run) · /.test(run.title)) meta.push(new Date(run.created).toLocaleString());
     text.append(node('span', 'muted', meta.join(' · ')));
     const arrow = node('i', 'codicon');
-    toggle.append(node('i', 'type codicon codicon-' + (run.auto ? 'sync' : 'bookmark')), text, arrow);
+    toggle.append(node('i', 'type codicon codicon-' + (run.auto ? 'sync' : run.shared ? 'cloud-download' : 'bookmark')), text, arrow);
     const tags = node('div', 'tags');
     const models = run.items.filter(i => i.group === 'Models');
     models.slice(0, 3).forEach(i => tags.append(node('span', 'model', i.name + ' · ' + i.kind)));
@@ -112,7 +114,8 @@
       restore.className = 'primary';
       actions.append(restore);
     }
-    actions.append(button('open', run.id, 'notebook', 'Open copy', 'Open an editable notebook copy'),
+    actions.append(button('share', run.id, 'share', 'Share', 'Create a zip with the results, notebook and saved objects to send to someone'),
+      button('open', run.id, 'notebook', 'Open copy', 'Open an editable notebook copy'),
       button('copy', run.id, 'copy', 'Copy path', 'Copy manifest path for an AI assistant'));
     article.append(toggle, tags);
     for (const warning of run.warnings) article.append(node('p', 'warning', warning));
@@ -170,10 +173,21 @@
       feedback = setTimeout(() => $('paths').replaceChildren(node('i', 'codicon codicon-copy'), 'Copy paths'), 2400);
       return;
     }
+    if (m.type === 'reveal') {
+      const run = runs.find(r => r.id === m.id);
+      if (!run) return;
+      $('search').value = '';
+      if (run.notebookId !== notebookId) $('scope').value = 'all';
+      page = runs.length;
+      render();
+      document.getElementById('run-' + run.id)?.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (m.type === 'preview') {
       const box = $('preview-' + m.id);
       if (!box || box.dataset.file !== m.file) return;
       if (m.file.endsWith('.txt')) box.replaceChildren(node('pre', '', m.value));
+      else if (m.file.endsWith('.html')) box.innerHTML = m.value; // Already reduced to a plain table
       else {
         const img = node('img');
         img.alt = 'Saved output';
@@ -204,7 +218,7 @@
       render();
     }
   });
-  for (const id of ['auto', 'loop', 'refresh', 'save']) $(id).onclick = () => post(id);
+  for (const id of ['auto', 'load', 'loop', 'refresh', 'save']) $(id).onclick = () => post(id);
   $('search').oninput = $('scope').onchange = () => { page = 30; render(); };
   post('refresh');
 })();

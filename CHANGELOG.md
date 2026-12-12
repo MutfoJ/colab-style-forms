@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- **Share** a saved run as one zip. It has a results page that opens in any browser, the notebook with its outputs, and
+  the saved models and data. Nothing is uploaded.
+- **Load shared run** adds a run from a zip to Saved Runs, ready to restore.
+- Passwords, keys and user names in folder paths are found before sharing, with an option to hide them.
+- Save tables with their contents. Styled pandas tables were saved as only a label. When you share an older run, its tables
+  are recovered from the notebook if it still shows the same outputs.
+
 ## 0.4.3
 
 - Restore models saved with a different Python version, such as a Colab model on your computer. Version 0.4.2 could

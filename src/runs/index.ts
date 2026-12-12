@@ -9,6 +9,7 @@ import { bytes, Candidate, Run, Store, suggested, uuid } from './store';
 import { activeKernel, currentKernel, Python } from './kernel';
 import { Executions, snapshot } from './snapshot';
 import { History } from './history';
+import { shareRun } from './share';
 
 type Notebook = vscode.NotebookDocument;
 type Mode = 'manual' | 'auto' | 'stop' | 'queued' | 'partial';
@@ -351,8 +352,9 @@ export class Runs implements vscode.Disposable {
         + (run.outputs.length ? ' and ' + count(run.outputs.length, 'output') : '') + '. '
         + (run.warnings[0] ?? (mode === 'stop' ? 'Restore the checkpoint and rerun the loop to continue.' : ''));
       const notify = run.warnings.length ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-      void notify(text, 'History', 'Copy path').then(choice => {
+      void notify(text, 'History', 'Share', 'Copy path').then(choice => {
         if (choice === 'History' && !nb.isClosed) this.show(nb);
+        if (choice === 'Share') shareRun(store, run).catch(e => void vscode.window.showErrorMessage('Share run · ' + message(e)));
         if (choice === 'Copy path') void vscode.env.clipboard.writeText(path.join(store.folder(run.id), 'manifest.json'));
       });
     } else vscode.window.setStatusBarMessage('$(check) Auto-saved ' + run.items.length + ' objects', 4000);
@@ -377,7 +379,7 @@ export class Runs implements vscode.Disposable {
       const nested = items.some(i => i.route)
         ? 'Missing containers become plain namespaces, dictionaries or lists. Run setup first to keep custom methods.\n\n' : '';
       if (!await vscode.window.showWarningMessage('Restore into ' + path.basename(nb.uri.fsPath) + '?', {
-        modal: true, detail: transfer + nested + warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
+        modal: true, detail: (run.shared ? 'Someone shared this run with you. Only continue if you trust them.\n\n' : '') + transfer + nested + warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
           items.slice(0, 12).map(i => i.name).join(', ') + (items.length > 12 ? ' and ' + (items.length - 12) + ' more' : '') + '\n' + run.title,
       }, upload ? 'Upload and Restore' : 'Restore')) return;
       if (nb.isClosed || kernel.status !== 'idle') throw new Error('Kernel unavailable. Please try again.');
