@@ -8,6 +8,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 from runs import collect_source, is_secret, load, outside_names, run, scan
@@ -338,6 +339,41 @@ class RunTests(unittest.TestCase):
         np.testing.assert_allclose(fresh["ensemble"]["base"].predict(xgb.DMatrix(x)), model.predict(x))
 
     @unittest.skipUnless(importlib.util.find_spec("pandas"), "requires pandas and numpy")
+    @unittest.skipUnless(importlib.util.find_spec("xgboost") and importlib.util.find_spec("sklearn"), "requires xgboost")
+    def test_xgboost_from_newer_version(self):
+        import xgboost as xgb
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        X = [[0.], [1.], [2.], [3.]]
+        scope = dict(model=xgb.XGBRegressor(n_estimators=2).fit(X, [10, 11, 12, 13]),
+                     nested=make_pipeline(StandardScaler(), xgb.XGBRegressor(n_estimators=2)).fit(X, [10, 11, 12, 13]))
+        items = self.save(scope)
+        restored = {}
+        result = self.transfer("restore", restored, items)
+        self.assertEqual((sorted(restored), result["warnings"]), (["model", "nested"], []))
+        with mock.patch.object(xgb, "__version__", "1.7.6"):
+            restored = {}
+            result = self.transfer("restore", restored, items)
+        self.assertEqual((restored, len(result["warnings"])), ({}, 2))
+        self.assertTrue(all("Update xgboost" in w for w in result["warnings"]), result["warnings"])
+
+    @unittest.skipUnless(importlib.util.find_spec("statsmodels"), "requires statsmodels")
+    def test_statsmodels(self):
+        import numpy as np
+        import statsmodels.api as sm
+        X = np.column_stack([np.ones(40), np.linspace(-1, 1, 40)])
+        y = X[:, 1] * 2 + np.sin(np.arange(40))
+        scope = dict(ols=sm.OLS(y, X).fit(), study=dict(glm=sm.GLM(y > 0, X, family=sm.families.Binomial()).fit()))
+        found = [i for i in scan(scope) if i["group"] == "Models"]
+        self.assertEqual([i["name"] for i in found], ["ols", 'study["glm"]'])
+        items = self.save(scope)
+        restored = {}
+        result = self.transfer("restore", restored, items)
+        self.assertEqual(result["warnings"], [])
+        np.testing.assert_allclose(restored["ols"].predict(X), scope["ols"].predict(X))
+        np.testing.assert_allclose(restored["study"]["glm"].predict(X), scope["study"]["glm"].predict(X))
+        self.assertIn("coef", str(restored["ols"].summary()))
+
     def test_tables(self):
         import pandas as pd
         import numpy as np

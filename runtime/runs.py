@@ -95,6 +95,9 @@ def is_predictor(value):
     cls = type(value)
     if isinstance(value, type) or cls.__module__.split(".")[0] in ("builtins", "torch", "scipy", "numpy"):
         return False
+    if any(c.__module__ == "statsmodels.base.wrapper" for c in cls.__mro__):
+        # Fitted results forward predict to this object, so their own class doesn't have it.
+        cls = type(object.__getattribute__(value, "_results"))
     if not any(callable(vars(base).get(name)) for base in cls.__mro__
                for name in ("predict", "predict_proba", "forward", "decision_function")):
         return False
@@ -543,7 +546,8 @@ def local_source(obj):
                             start -= 1
                             block.insert(0, lines[start])
                         return "".join(block)
-        return inspect.getsource(obj)
+        text = inspect.getsource(obj)  # Python 3.13 can return unrelated lines for a class without a file
+        return text if re.search(r"^\s*class\s+" + obj.__name__ + r"\b", text, re.M) else None
     except (OSError, TypeError, SyntaxError, IndentationError):
         return
 
@@ -804,7 +808,7 @@ def save_bundle(item, value, path):
 
 def reload_notes(file, item, value, weights, arrays, facts, source, note):
     cls, module, settings = type(value).__name__, is_module(value), facts["settings"]
-    versions = [f"{m} {sys.modules[m].__version__}" for m in ("torch", "numpy", "sklearn", "xgboost", "lightgbm", "catboost", "keras")
+    versions = [f"{m} {sys.modules[m].__version__}" for m in ("torch", "numpy", "sklearn", "xgboost", "lightgbm", "catboost", "statsmodels", "keras")
                 if hasattr(sys.modules.get(m), "__version__")]
     lines = [f"# {item['name']} ({cls})", "", "Saved by Colab-Style Forms with Python " +
              ", ".join([sys.version.split()[0], *versions]) + ".", ""]
@@ -837,6 +841,18 @@ def reload_notes(file, item, value, weights, arrays, facts, source, note):
     return "\n".join(lines) + "\n"
 
 
+def check_xgboost(data):
+    """Older versions load newer models without an error, then predict wrong values."""
+    match = re.search(rb"version\[#L\0{7}\x03[iU](.)[iU](.)[iU](.)", data, re.S)
+    if match is None:
+        return
+    import xgboost
+    saved = [part[0] for part in match.groups()]
+    if saved[:2] > [int(n) for n in re.findall(r"\d+", xgboost.__version__)[:2]]:
+        raise ValueError(f"Saved with XGBoost {'.'.join(map(str, saved))}. Version {xgboost.__version__} here can load it but predict "
+                         "wrong values. Update xgboost, restart the kernel and restore again")
+
+
 def restore_bundle(item, path, target):
     if is_module(target) and type(target).__name__ == item["kind"]:
         import io
@@ -850,6 +866,11 @@ def restore_bundle(item, path, target):
             raise ValueError("The model architecture differs from this checkpoint")
     if not item.get("auto"):
         raise ValueError(f"Run the setup cell that creates {item['name']} ({item['kind']}) first, or follow RELOAD.md in {item['file']}")
+    with zipfile.ZipFile(path) as archive:
+        data = archive.read("model.pkl") if "model.pkl" in archive.namelist() else b""
+    if b"xgboost" in data:
+        check_xgboost(data)
+    del data
     try:
         restored = load(path)
         if is_local(type(restored)):
@@ -952,6 +973,8 @@ def restore(item, path, target):
         if not isinstance(result, torch.Tensor):
             raise ValueError("Expected tensor")
         return result
+    if fmt in ("booster", "xgboost"):
+        check_xgboost(path.read_bytes())
     if fmt == "booster":
         import xgboost as xgb
         result = xgb.Booster()
@@ -1061,7 +1084,7 @@ def objects(request, namespace, folder):
     action = request["action"]
     result = dict(items=[], warnings=[], versions={"python": sys.version.split()[0]})
     for module in ("torch", "sklearn", "numpy", "pandas", "keras", "tensorflow", "xgboost", "skops",
-                   "lightgbm", "catboost", "cloudpickle"):
+                   "lightgbm", "catboost", "statsmodels", "cloudpickle"):
         if module in sys.modules:
             result["versions"][module] = str(getattr(sys.modules[module], "__version__", "?"))
     for i, item in enumerate(request["items"]):

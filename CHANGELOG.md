@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5
+
+- Find fitted statsmodels results, such as OLS, logit and GLM.
+- Refuse to restore an XGBoost model saved with a newer XGBoost version, which could load without an error and predict
+  wrong values. The message says which version to install.
+
 ## 0.5.4
 
 - A save queued while cells are running now keeps every object found, not only your previous choices.
