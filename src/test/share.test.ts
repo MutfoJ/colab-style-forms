@@ -246,9 +246,20 @@ test('printed JSON and values split across a table are hidden', async t => {
 
 test('looking for private values stays fast on large unusual outputs', () => {
   const start = Date.now();
-  for (const piece of ['passw', 'password="', 'password ', 'token_', '-----BEGIN X-----', '\\\\', '://a:', '://', '/home/', '"', 'a:/users/', 'passw\\']) {
+  for (const piece of ['passw', 'password="', 'password ', 'token_', '-----BEGIN X-----', '\\\\', '://a:', '://', '/home/', '"', 'a:/users/', 'passw\\', 'ask-', 'sk-']) {
     hide(piece.repeat(Math.ceil(1e6 / piece.length)));
   }
   hideHtml('<table>' + '<tr><td>1.234</td><td>/home/ana/x</td></tr>'.repeat(10000) + '</table>');
   assert.ok(Date.now() - start < 20000, 'took ' + (Date.now() - start) + ' ms');
+});
+
+test('keys and folders right after an escape, colour code or tag are hidden', () => {
+  const lower = 'sk-' + 'abcd-efgh-ijkl';
+  for (const before of ['\\n', '\\t', '\\u001b[32m', '%20', 'x', 'KEY']) {
+    assert.ok(!hide(`{"log": "${before}${key}"}`).includes(key), before);
+  }
+  for (const before of ['\\n', '\\r', ' ', '"', '_']) assert.ok(!hide(before + lower).includes(lower), before);
+  assert.equal(hide(JSON.stringify({ log: 'at\n/home/ana/x\n/Users/ana/y' })), JSON.stringify({ log: 'at\n/home/user/x\n/Users/user/y' }));
+  assert.ok(!hideHtml(`<table><td>key<b>${key}</b></td></table>`).includes(key));
+  for (const text of ['task-text-classification', 'disk-usage-by-folder-name', 'risk-free-rate-annual']) assert.equal(hide(text), text);
 });

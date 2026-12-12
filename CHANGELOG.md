@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Find keys and folder names that come right after a line break in printed JSON before sharing.
+
 ## 0.5.2
 
 - Find private values that continue across table rows or line breaks, in printed JSON and in triple-quoted text before sharing.

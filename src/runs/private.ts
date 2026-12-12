@@ -10,15 +10,16 @@ const assigned = (name: string, character: string, length: number) => new RegExp
   + `(?!\\[hidden\\])(?<secret>(?:(?!\\k<q>)(?:\\\\.|${character})){${length},8192})\\k<q>`, 'gid');
 
 // Lengths are limited so that no output, however odd, can make a search crawl.
-// Each pattern marks the private part as `secret`
+// Each pattern marks the private part as `secret`. A letter before a match can be an escape such
+// as \n in printed JSON. Inside a word like risk-adjusted, sk- needs the long run of a real key.
 const RULES: [string, RegExp][] = [
   ['private key', /(?<secret>-----BEGIN [^-\n]+-----[\s\S]*?(?:-----END [^-\n]+-----|$))/gd],
-  ['password or key', /(?<secret>(?:(?<![a-z0-9])sk-|[sr]k_(?:live|test)_|hf_|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|AIza|eyJ)[\w.-]{12,})/gd],
+  ['password or key', /(?<secret>(?:(?<![A-Za-z0-9])sk-|(?<=\\[nrtbf])sk-|sk-(?=[\w.-]{0,64}?\w{16})|[sr]k_(?:live|test)_|hf_|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|AIza|eyJ)[\w.-]{12,})/gd],
   ['password in a link', /:\/\/[^/\s:@"']{0,256}:(?!\[hidden\])(?<secret>[^/\s@"']{1,1024})@/gd],
   ['password or key', assigned(NAME, '[^\\n\\\\]', 4)],
   ['access token', assigned('token(?!i|s)', '[^\\s\\\\]', 16)],
 ];
-const HOME = /(?:[a-z]:(?:\\{1,4}|\/)users(?:\\{1,4}|\/)|(?<![\w.~-])\/(?:users|home)\/)(?<secret>[^\\/"'<>:|\r\n]{1,40}(?=[\\/])|[^\\/\s"'<>:|]+)/gid;
+const HOME = /(?:[a-z]:(?:\\{1,4}|\/)users(?:\\{1,4}|\/)|(?:(?<![\w.~-])|(?<=\\[nrtbf]))\/(?:users|home)\/)(?<secret>[^\\/"'<>:|\r\n]{1,40}(?=[\\/])|[^\\/\s"'<>:|]+)/gid;
 const SHARED = /^(public|shared|default|jovyan|user|runner|[<{[$%].*)$/i;
 
 interface Range { start: number; end: number; label: string }
