@@ -7,9 +7,8 @@
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import json
 import os
-import re
+from playwright.sync_api import sync_playwright
 import shutil
 import subprocess
 import sys
@@ -50,47 +49,7 @@ def demo_url():
             thread.join()
 
 
-def browser(profile, *args):
-    cmd = [BROWSER, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-           f"--user-data-dir={profile}", *args]
-    result = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=120)
-    if result.returncode:
-        sys.exit(f"Browser exited with status {result.returncode} while opening {args[-1]}:\n{result.stderr}")
-    return result.stdout
-
-
-def shot(profile, url, path, width, height, scale=1, budget=9000):
-    # Headless windows are at least ~500 px wide: narrower shots are taken wider, then cropped.
-    window = max(width, 600)
-    dom = browser(profile, f"--window-size={window},{height}", f"--force-device-scale-factor={scale}",
-                  f"--virtual-time-budget={budget}", f"--screenshot={path}", "--dump-dom", url)
-    if "<title>ready</title>" not in dom:
-        sys.exit(f"Demo scene failed to load: {url}")
-    if not os.path.exists(path):
-        sys.exit(f"screenshot failed: {url}")
-    if window != width:
-        from PIL import Image
-
-        with Image.open(path) as im:
-            im.crop((0, 0, width * scale, height * scale)).save(path, optimize=True)
-
-
-def render(base, workdir, output):
-    profile = os.path.join(workdir, "profile")
-    dom = browser(profile, "--virtual-time-budget=3000", "--dump-dom", base + "scene.html?list=1")
-    match = re.search(r'<pre id="frames">(.*?)</pre>', dom)
-    if not match:
-        sys.exit(f"Demo frame list failed to load: {base}scene.html?list=1")
-    durations = json.loads(match.group(1))
-    print(len(durations), "frames,", round(sum(durations), 1), "s")
-
-    frames = os.path.join(workdir, "frames")
-    os.mkdir(frames)
-    for i in range(len(durations)):
-        shot(profile, f"{base}scene.html?step={i}", os.path.join(frames, f"f{i:03}.png"), 1280, 720)
-        print(".", end="", flush=True)
-    print()
-
+def encode(frames, output, name, durations):
     with open(os.path.join(frames, "list.txt"), "w") as f:
         for i, d in enumerate(durations):
             f.write(f"file 'f{i:03}.png'\nduration {d}\n")
@@ -100,29 +59,55 @@ def render(base, workdir, output):
     subprocess.run(concat + [
         "-vf", "fps=15,scale=1024:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];"
                "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
-        "-loop", "0", os.path.join(output, "demo.gif")], check=True)
+        "-loop", "0", os.path.join(output, name + ".gif")], check=True)
+    if name != "demo":
+        return
     subprocess.run(concat + [
         "-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-crf", "20", "-movflags", "+faststart",
         os.path.join(output, "demo.mp4")], check=True)
 
-    # Stills at 2x for sharp README images.
-    shot(profile, base + "scene.html?step=18", os.path.join(output, "hero.png"), 1280, 720, scale=2)
-    shot(profile, base + "shot.html?shot=overview", os.path.join(output, "panel.png"), 420, 980, scale=2)
-    shot(profile, base + "shot.html?shot=latex", os.path.join(output, "latex-timer.png"), 420, 720, scale=2)
-    shot(profile, base + "shot.html?shot=filter", os.path.join(output, "filter.png"), 420, 560, scale=2)
+
+def capture(browser, base, workdir, output, name, file):
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.on("pageerror", lambda e: print(e, flush=True))
+    page.goto(base + file)
+    page.wait_for_function("document.title === 'ready'", timeout=12000)
+    durations = page.evaluate("window.demoDurations")
+    frames = os.path.join(workdir, name)
+    os.mkdir(frames)
+    for index in range(len(durations)):
+        if index:
+            page.evaluate("i => window.advanceDemo(i)", index)
+        page.screenshot(path=os.path.join(frames, f"f{index:03}.png"))
+    page.close()
+    encode(frames, output, name, durations)
 
 
 def main():
-    if not BROWSER:
-        sys.exit("Edge, Chrome or Chromium is needed")
     if not shutil.which("ffmpeg"):
         sys.exit("FFmpeg is needed on PATH")
     if not os.path.isfile(os.path.join(ROOT, "dev", "panel-preview", "model.js")):
         sys.exit("Run npm run preview:model before rendering the demo")
-    with tempfile.TemporaryDirectory(prefix="colab-forms-demo-") as workdir, demo_url() as base:
+    with tempfile.TemporaryDirectory(prefix="colab-forms-demo-") as workdir, demo_url() as base, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=BROWSER, args=["--hide-scrollbars"])
         output = os.path.join(workdir, "output")
         os.mkdir(output)
-        render(base, workdir, output)
+        if "runs" not in sys.argv:
+            capture(browser, base, workdir, output, "demo", "scene.html")
+            for image, url, w, h in (
+                ("hero", "scene.html?step=18", 1280, 720),
+                ("panel", "shot.html?shot=overview", 420, 980),
+                ("latex-timer", "shot.html?shot=latex", 420, 720),
+                ("filter", "shot.html?shot=filter", 420, 560),
+            ):
+                page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
+                page.goto(base + url)
+                page.wait_for_function("document.title === 'ready'", timeout=12000)
+                page.screenshot(path=os.path.join(output, image + ".png"))
+                page.close()
+        if "forms" not in sys.argv:
+            capture(browser, base, workdir, output, "runs", "runs.html")
+        browser.close()
         os.makedirs(IMAGES, exist_ok=True)
         for name in sorted(os.listdir(output)):
             path = shutil.copyfile(os.path.join(output, name), os.path.join(IMAGES, name))

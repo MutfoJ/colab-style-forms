@@ -12,3 +12,5 @@ out/test/**
 tsconfig.json
 *.vsix
 node_modules/**
+**/__pycache__/**
+.colab-forms/**

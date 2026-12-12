@@ -17,12 +17,17 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+export function parseMarkdownHeading(text: string): { level: number; text: string } | undefined {
+  const heading = /^(#{1,6})\s+(.+)$/.exec(text.trim());
+  if (heading) return { level: heading[1].length, text: heading[2] };
+}
+
 // Code spans and math are cut out first and put back last, so `*`, `_` and `<` inside
 // them are never treated as Markdown or HTML. The markers can't occur in source text.
 const SLOT = '\u0000';
 const SLOT_RE = /\u0000(\d+)\u0000/g;
 
-function inline(text: string, opts: MarkdownOptions): string {
+export function renderMarkdownInline(text: string, opts: MarkdownOptions = {}): string {
   const slots: string[] = [];
   const keep = (html: string) => `${SLOT}${slots.push(html) - 1}${SLOT}`;
 
@@ -60,24 +65,25 @@ export function renderMarkdownBlock(lines: string[], opts: MarkdownOptions = {})
   const flush = () => {
     if (paragraph.length) {
       // Joined before inline rendering, so bold or $$ math may span several lines.
-      out.push(`<p>${inline(paragraph.join(' '), opts)}</p>`);
+      out.push(`<p>${renderMarkdownInline(paragraph.join(' '), opts)}</p>`);
       paragraph = [];
     }
     if (list) {
-      out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i, opts)}</li>`).join('')}</${list.tag}>`);
+      out.push(`<${list.tag}>${list.items.map((i) => `<li>${renderMarkdownInline(i, opts)}</li>`).join('')}</${list.tag}>`);
       list = undefined;
     }
   };
 
   for (const raw of lines) {
     const line = raw.trim();
+    const heading = parseMarkdownHeading(line);
     let m: RegExpExecArray | null;
     if (line === '') {
       flush();
-    } else if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) {
+    } else if (heading) {
       flush();
-      const level = Math.min(m[1].length + 1, 6);
-      out.push(`<h${level}>${inline(m[2], opts)}</h${level}>`);
+      const level = Math.min(heading.level + 1, 6);
+      out.push(`<h${level}>${renderMarkdownInline(heading.text, opts)}</h${level}>`);
     } else if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
       flush();
       out.push('<hr>');
@@ -90,7 +96,7 @@ export function renderMarkdownBlock(lines: string[], opts: MarkdownOptions = {})
       list.items.push(m[1]);
     } else if ((m = /^>\s?(.*)$/.exec(line))) {
       flush();
-      out.push(`<blockquote>${inline(m[1], opts)}</blockquote>`);
+      out.push(`<blockquote>${renderMarkdownInline(m[1], opts)}</blockquote>`);
     } else {
       if (list) {
         flush();

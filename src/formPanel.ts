@@ -9,6 +9,7 @@ import { PanelSettings, settings } from './config';
 import { buildFormContent, ItemModel } from './core/formModel';
 import { coerceTextInput, UiValue } from './core/literal';
 import { ExecutionTracker } from './execution';
+import { Runs } from './runs';
 import { renderMath } from './core/math';
 import { parseForm } from './core/parser';
 import {
@@ -45,6 +46,7 @@ interface CellModel {
 interface PanelModel {
   notebook?: string;
   notebookName?: string;
+  runs?: ReturnType<Runs['status']>;
   cells: CellModel[];
   activeUri?: string;
   scrollTo?: string;
@@ -59,7 +61,8 @@ type Incoming =
   | { type: 'revealParam'; uri: string; line: number; name: string }
   | { type: 'run' | 'toggleCode'; uri: string }
   | { type: 'runForms' | 'runAll' | 'hideAll' | 'showAll' | 'insertField'; notebook: string }
-  | { type: 'openSettings' };
+  | { type: 'saveRun' | 'history' | 'stop'; notebook: string }
+  | { type: 'openSettings' | 'toggleDensity' };
 
 export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewId = 'colabForms.form';
@@ -74,6 +77,7 @@ export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable 
     private readonly extensionUri: vscode.Uri,
     private readonly tracker: NotebookTracker,
     private readonly executions: ExecutionTracker,
+    private readonly runs: Runs,
   ) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
@@ -179,6 +183,7 @@ export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable 
 
     return {
       notebook: nb.uri.toString(),
+      runs: this.runs.status(nb),
       notebookName: decodeURIComponent(nb.uri.path.split('/').pop() ?? ''),
       cells,
       activeUri,
@@ -194,6 +199,11 @@ export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable 
     switch (m.type) {
       case 'ready':
         this.refresh();
+        return;
+      case 'saveRun':
+      case 'history':
+      case 'stop':
+        if (nb && nb === editor?.notebook) await vscode.commands.executeCommand('colabForms.' + m.type);
         return;
       case 'runForms':
         if (nb) await runCells(nb, formCells(nb).map((f) => f.cell.index));
@@ -221,6 +231,9 @@ export class FormPanel implements vscode.WebviewViewProvider, vscode.Disposable 
       }
       case 'openSettings':
         await vscode.commands.executeCommand('colabForms.openSettings');
+        return;
+      case 'toggleDensity':
+        await vscode.commands.executeCommand('colabForms.panel.toggleDensity');
         return;
     }
 

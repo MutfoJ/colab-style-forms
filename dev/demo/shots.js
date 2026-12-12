@@ -7,6 +7,7 @@
   const find = (t) => model.cells.find((c) => c.title.includes(t));
 
   if (shot === 'latex') {
+    model.cells = model.cells.filter(c => !c.title.includes('Save a classifier'));
     const training = find('Training');
     delete training.runningFor;
     training.exec = { order: 3, success: true, duration: 412 };

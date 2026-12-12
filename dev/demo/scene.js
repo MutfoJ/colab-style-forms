@@ -3,16 +3,22 @@
 (function () {
   const params = new URLSearchParams(location.search);
   const step = Number(params.get('step') || 0);
+  const stages = [
+    [0, 'Drag the amplitude slider to update the code and plot'],
+    [16, 'Change the frequency, then choose a square wave'],
+    [19, 'Search across cells for a field or value'],
+    [25, 'Hide the code and keep the controls in view'],
+  ];
 
   // ------------------------------------------------------------------ script
   const frames = []; // { act, dur }
   const add = (act, dur) => frames.push({ act, dur });
-  add(null, 1.8);
+  add(null, 1.5);
   for (let a = 11; a <= 25; a++) add(() => slider('amplitude', a / 10), a === 25 ? 0.9 : 0.08);
-  add(() => slider('frequency', 3), 0.35);
+  add(() => slider('frequency', 3), 0.65);
   add(() => slider('frequency', 4), 0.9);
   add(() => select('wave', 'square'), 1.6);
-  add(() => filter(''), 0.5);
+  add(() => filter(''), 0.7);
   for (const t of ['c', 'co', 'col', 'colo', 'color']) add(() => filter(t), t === 'color' ? 1.8 : 0.14);
   add(() => closeFilter(), 0.6);
   add(() => eye(), 2.4);
@@ -184,16 +190,26 @@
   // ------------------------------------------------------------------ run
   drawNotebook();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.demoDurations = frames.map(f => f.dur);
+  window.advanceDemo = async i => {
+    if (i) frames[i].act();
+    await sleep(110);
+    pin();
+    document.getElementById('hint').textContent = stages.filter(([index]) => i >= index).at(-1)[1];
+    doc().querySelectorAll('.demo-highlight').forEach(el => {
+      el.classList.remove('demo-highlight');
+      el.style.removeProperty('outline');
+    });
+    const focus = i < 16 ? field('amplitude') : i < 18 ? field('frequency') :
+      i === 18 ? field('wave') : i < 25 ? doc().querySelector('.filter') : card().querySelector('.eye');
+    focus.classList.add('demo-highlight');
+    focus.style.outline = '2px solid #67ccff';
+    focus.style.outlineOffset = '3px';
+    await document.querySelector('.output img').decode();
+  };
   panel.addEventListener('load', async () => {
     await sleep(700);
-    pin();
-    for (let i = 1; i <= Math.min(step, frames.length - 1); i++) {
-      frames[i].act();
-      await sleep(90);
-      pin();
-    }
-    await sleep(900);
-    pin();
+    for (let i = 0; i <= Math.min(step, frames.length - 1); i++) await window.advanceDemo(i);
     document.title = 'ready';
   });
 })();

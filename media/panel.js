@@ -11,8 +11,11 @@
   const saved = vscode.getState() || {};
   /** @type {Set<string>} cells folded in the panel */
   const folded = new Set(saved.folded || []);
+  /** @type {Set<string>} Markdown sections folded within their cells */
+  const foldedSections = new Set(saved.foldedSections || []);
   let filter = saved.filter || '';
   let filterOpen = !!saved.filterOpen || !!filter;
+  let controlsOnly = !!saved.controlsOnly;
 
   /** @type {any} */ let model = null;
   let signature = '';
@@ -23,7 +26,7 @@
   /** key -> last value sent or received, for Escape-to-revert */
   const lastValue = new Map();
 
-  const saveState = () => vscode.setState({ folded: [...folded], filter, filterOpen });
+  const saveState = () => vscode.setState({ folded: [...folded], foldedSections: [...foldedSections], filter, filterOpen, controlsOnly });
   // Cards scrolled into view must land below the sticky header.
   const headerObserver = new ResizeObserver((entries) => {
     const height = entries[0]?.contentRect.height ?? 0;
@@ -40,12 +43,25 @@
   send({ type: 'ready' });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && app.querySelector('.panel-options[open]')) {
+      e.preventDefault();
+      const options = app.querySelector('.panel-options');
+      options.removeAttribute('open');
+      options.querySelector('summary').focus();
+      return;
+    }
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
     if (e.key === '/' && !typing) {
       e.preventDefault();
       openFilter();
     }
   });
+  for (const event of ['pointerdown', 'focusin']) {
+    document.addEventListener(event, e => {
+      const options = app.querySelector('.panel-options[open]');
+      if (options && !options.contains(e.target)) options.removeAttribute('open');
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Rendering
@@ -56,12 +72,12 @@
     // When it is unchanged, the rest is patched in place so focus and a dragged slider
     // are not lost.
     return JSON.stringify([
-      m.notebook,
+      m.notebook, m.runs,
       m.cells.map((c) => [
         c.uri, c.title, c.runAuto, c.titleOnly,
         c.items.map((i) => (i.kind === 'param'
           ? [i.key, i.name, i.type, i.options, i.min, i.max, i.step, i.allowInput, i.error, i.widget, i.expression, i.placeholder]
-          : i.html)),
+          : [i.kind, i.key, i.level, i.html])),
       ]),
     ]);
   }
@@ -96,6 +112,7 @@
 
   function rebuild(m) {
     controls = new Map();
+    lastValue.clear();
     app.replaceChildren();
     if (!m.notebook) {
       app.append(emptyState('notebook', 'No notebook open', 'Open a Jupyter notebook to see its forms here.'));
@@ -117,10 +134,16 @@
     const list = h('main', { className: 'cards' });
     m.cells.forEach((cell, i) => list.append(renderCard(cell, i)));
     app.append(list);
+    if (m.cells.every(c => c.titleOnly)) {
+      const notice = emptyState('eye-closed', 'Code-only cards are hidden', 'Show them from Panel options above.');
+      notice.classList.add('only-notice');
+      app.append(notice);
+    }
     patch(m);
   }
 
   function patch(m) {
+    updateToolbar();
     const stats = app.querySelector('.stats');
     if (stats) stats.textContent = statsText(m);
     for (const cell of m.cells) {
@@ -156,6 +179,58 @@
     return `${m.cells.length} form${m.cells.length === 1 ? '' : 's'} · ${params} param${params === 1 ? '' : 's'}`;
   }
 
+  function updateToolbar() {
+    const cards = model.cells.filter(c => !c.titleOnly);
+    const fold = app.querySelector('.fold-toggle');
+    const eye = app.querySelector('.code-toggle');
+    if (!fold || !eye) return;
+    const toggle = (btn, glyph, label, disabled) => {
+      if (btn.title !== label) {
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.replaceChildren(icon(glyph));
+      }
+      btn.disabled = disabled;
+    };
+    const unfold = cards.length && cards.every(c => folded.has(c.uri));
+    toggle(fold, unfold ? 'expand-all' : 'collapse-all', unfold ? 'Unfold all cards' : 'Fold all cards', !cards.length);
+    fold.onclick = () => runCommand(unfold ? 'unfoldAll' : 'foldAll');
+    const show = model.cells.length && model.cells.every(c => c.formOnly);
+    toggle(eye, show ? 'eye' : 'eye-closed', show ? 'Show code in all form cells' : 'Hide code in all form cells', !model.cells.length);
+    eye.onclick = () => send({ type: show ? 'showAll' : 'hideAll', notebook: model.notebook });
+    const density = app.querySelector('.density-option');
+    density?.setAttribute('aria-pressed', String(model.settings.density === 'compact'));
+  }
+
+  function panelOptions(m) {
+    const label = 'Panel options';
+    const summary = h('summary', { title: label, 'aria-label': label }, icon('more'));
+    const menu = h('div', { className: 'options-list' });
+    const options = h('details', { className: 'panel-options' }, summary, menu);
+    function option(glyph, text, action) {
+      const button = h('button', { onclick: () => {
+        options.open = false;
+        summary.focus();
+        action();
+      } }, icon(glyph), h('span', {}, text), icon('check'));
+      menu.append(button);
+      return button;
+    }
+    const only = option('symbol-parameter', 'Hide code-only cards', () => {
+      controlsOnly = !controlsOnly;
+      only.setAttribute('aria-pressed', String(controlsOnly));
+      saveState();
+      applyFilter();
+    });
+    only.setAttribute('aria-pressed', String(controlsOnly));
+    const compact = option('list-flat', 'Compact layout', () => send({ type: 'toggleDensity' }));
+    compact.classList.add('density-option');
+    compact.setAttribute('aria-pressed', String(m.settings.density === 'compact'));
+    if (m.cells.length) option('add', 'Insert form field…', () => send({ type: 'insertField', notebook: m.notebook }));
+    option('settings-gear', 'Panel settings', () => send({ type: 'openSettings' }));
+    return options;
+  }
+
   function header(m) {
     const top = h('header', { className: 'top' });
 
@@ -163,22 +238,37 @@
     filterBtn.classList.add('filter-toggle');
     filterBtn.classList.toggle('on', filterOpen);
 
+    const fold = tool('collapse-all', '', 'Fold all cards', () => {});
+    fold.classList.add('fold-toggle');
+    const eye = tool('eye-closed', '', 'Hide code in all form cells', () => {});
+    eye.classList.add('code-toggle');
+    fold.disabled = eye.disabled = !m.cells.length;
     const title = h('div', { className: 'nb' },
       icon('notebook'),
       h('span', { className: 'nb-name', title: m.notebookName }, m.notebookName || 'Notebook'),
       h('span', { className: 'stats' }, statsText(m)),
-      h('span', { className: 'nb-tools' },
-        filterBtn,
-        tool('collapse-all', '', 'Fold all cards in this panel', () => runCommand('foldAll')),
-        tool('expand-all', '', 'Unfold all cards', () => runCommand('unfoldAll')),
-        tool('add', '', 'Insert form field at the cursor', () => send({ type: 'insertField', notebook: m.notebook })),
-        tool('settings-gear', '', 'Panel settings: sizes, layout, colors', () => send({ type: 'openSettings' }))));
+      h('div', { className: 'nb-tools' }, filterBtn, fold, eye, panelOptions(m)));
 
     const actions = h('div', { className: 'actions-bar' },
       tool('run-all', 'Run forms', 'Run every form cell', () => send({ type: 'runForms', notebook: m.notebook })),
       tool('play-circle', 'Run all', 'Run all cells of the notebook', () => send({ type: 'runAll', notebook: m.notebook })),
-      tool('eye-closed', 'Hide code', 'Hide the code of every form cell (form only)', () => send({ type: 'hideAll', notebook: m.notebook })),
-      tool('eye', 'Show code', 'Show the code of every form cell', () => send({ type: 'showAll', notebook: m.notebook })));
+      tool(m.runs?.queued ? 'clock' : 'save', m.runs?.queued ? 'Queued' : 'Save run',
+        m.runs?.queued ? 'Cancel queued save' : 'Save now or queue until execution ends',
+        () => send({ type: 'saveRun', notebook: m.notebook })),
+      tool('history', 'History', 'Saved runs and automatic model checkpoints', () => send({ type: 'history', notebook: m.notebook })));
+    actions.firstElementChild.disabled = !m.cells.length;
+    if (m.runs?.queued) {
+      actions.children[2].classList.add('queued');
+      actions.children[2].setAttribute('aria-label', 'Cancel queued save');
+    }
+    if (m.runs?.auto) actions.children[3].classList.add('auto-active');
+    if (m.runs?.canStop) {
+      const stop = tool('debug-stop', m.runs.stopping ? 'Finishing epoch…' : 'Save & Stop',
+        'Finish this epoch and save a checkpoint', () => send({ type: 'stop', notebook: m.notebook }));
+      stop.disabled = m.runs.stopping;
+      stop.classList.add('stop');
+      actions.append(stop);
+    }
 
     top.append(title, actions, filterRow());
     if (m.cells.length > 1) top.append(jumpRow(m));
@@ -240,6 +330,7 @@
       fold.onclick = () => {
         card.classList.toggle('folded');
         if (card.classList.contains('folded')) folded.add(cell.uri); else folded.delete(cell.uri);
+        updateToolbar();
         saveState();
       };
     }
@@ -276,15 +367,7 @@
 
     if (!cell.titleOnly) {
       const body = h('div', { className: 'card-body' });
-      for (const item of cell.items) {
-        if (item.kind === 'markdown') {
-          const md = h('div', { className: 'md' });
-          md.innerHTML = item.html; // escaped and sanitised by the extension (renderMarkdownBlock + KaTeX MathML)
-          body.append(md);
-        } else {
-          body.append(renderField(cell, item));
-        }
-      }
+      renderItems(cell, body);
       card.append(body);
     }
 
@@ -293,6 +376,41 @@
       if (!(e.target instanceof Element && e.target.closest('button'))) revealFromPanel(cell.uri);
     });
     return card;
+  }
+
+  function renderItems(cell, body) {
+    const stack = [{ level: 0, body, search: '' }];
+    for (const item of cell.items) {
+      if (item.kind === 'section') {
+        while (stack.at(-1).level >= item.level) stack.pop();
+        const parent = stack.at(-1);
+        const label = h('span', { className: 'section-label' });
+        label.innerHTML = item.html; // safe inline Markdown from the extension
+        const content = h('div', { className: 'section-content' });
+        const summary = h('summary', {}, icon('chevron-right'), label);
+        const section = /** @type {HTMLDetailsElement} */ (h('details', {
+          className: 'form-section', open: !foldedSections.has(item.key),
+        }, summary, content));
+        section.dataset.key = item.key;
+        section.dataset.level = String(item.level);
+        section.dataset.search = `${parent.search} ${label.textContent}`.toLowerCase();
+        summary.onclick = (event) => {
+          if (event.target instanceof Element && event.target.closest('a')) return;
+          event.preventDefault();
+          section.open = !section.open;
+          if (section.open) foldedSections.delete(item.key); else foldedSections.add(item.key);
+          saveState();
+        };
+        parent.body.append(section);
+        stack.push({ level: item.level, body: content, search: section.dataset.search });
+      } else if (item.kind === 'markdown') {
+        const md = h('div', { className: 'md' });
+        md.innerHTML = item.html; // safe Markdown and KaTeX MathML from the extension
+        stack.at(-1).body.append(md);
+      } else {
+        stack.at(-1).body.append(renderField(cell, item));
+      }
+    }
   }
 
   /** The eye shows the current state; clicking it switches. */
@@ -648,6 +766,7 @@
   }
 
   function applyFilter() {
+    app.querySelector('.only-notice')?.classList.toggle('filtered-out', !controlsOnly);
     const tokens = filter.toLowerCase().split(/\s+/).filter(Boolean);
     let fields = 0;
     let cards = 0;
@@ -660,27 +779,42 @@
         card.classList.contains('title-only') ? 'code only' : '',
       ].join(' ');
       const cardHit = tokens.every((t) => cardText.includes(t));
+      const sectionText = (el) => `${cardText} ${el.closest('.form-section')?.dataset.search || ''}`;
       let anyField = false;
       card.querySelectorAll('.field').forEach((f) => {
         const d = /** @type {HTMLElement} */ (f).dataset;
-        const text = `${cardText} ${d.name} ${d.name?.replace(/_/g, ' ')} ${d.kind} ${d.value} ${d.flags}`;
+        const text = `${sectionText(f)} ${d.name} ${d.name?.replace(/_/g, ' ')} ${d.kind} ${d.value} ${d.flags}`;
         const hit = tokens.every((t) => text.includes(t));
         f.classList.toggle('filtered-out', !hit);
         if (hit) fields++;
         anyField ||= hit;
         highlight(f.querySelector('label'), tokens);
       });
-      card.querySelectorAll('.md').forEach((md) => md.classList.toggle('filtered-out', !cardHit));
-      const shown = cardHit || anyField;
+      card.querySelectorAll('.md').forEach((md) => {
+        md.classList.toggle('filtered-out', !tokens.every((t) => sectionText(md).includes(t)));
+      });
+      let anySection = false;
+      for (const section of [...card.querySelectorAll('details.form-section')].reverse()) {
+        const titleHit = tokens.every((t) => sectionText(section).includes(t));
+        const childHit = section.querySelector('.field:not(.filtered-out), .form-section:not(.filtered-out)') !== null;
+        const shown = titleHit || childHit;
+        section.classList.toggle('filtered-out', !shown);
+        section.open = !foldedSections.has(section.dataset.key) || (tokens.length > 0 && shown);
+        anySection ||= shown;
+      }
+      const skip = controlsOnly && card.classList.contains('title-only');
+      const shown = !skip && (cardHit || anyField || anySection);
       if (shown) cards++;
       card.classList.toggle('filtered-out', !shown);
       card.classList.toggle('filtering', tokens.length > 0 && !cardHit);
       highlight(card.querySelector('.title'), tokens);
-      chipEl(card.dataset.cell || '')?.classList.toggle('dim', !shown);
+      const chip = chipEl(card.dataset.cell || '');
+      chip?.classList.toggle('dim', !shown);
+      chip?.classList.toggle('filtered-out', skip);
     });
     const count = app.querySelector('.filter .count');
     if (count) {
-      count.textContent = !tokens.length ? ''
+      count.textContent = !tokens.length && !controlsOnly ? ''
         : cards === 0 ? 'No matches'
           : `${fields} field${fields === 1 ? '' : 's'} · ${cards} form${cards === 1 ? '' : 's'}`;
       count.classList.toggle('none', tokens.length > 0 && cards === 0);
@@ -690,6 +824,7 @@
   /** Wraps the matched words of an element's text in <mark>. */
   function highlight(el, tokens) {
     if (!el) return;
+    if (!tokens.length && !el.firstElementChild) return;
     const text = el.dataset.text ?? el.textContent ?? '';
     el.dataset.text = text;
     const lower = text.toLowerCase();
@@ -718,11 +853,20 @@
   function jumpToFirstMatch() {
     const field = /** @type {HTMLElement|null} */ (app.querySelector('.card:not(.filtered-out):not(.folded) .field:not(.filtered-out)'));
     if (field) {
+      for (let section = field.closest('details.form-section'); section; section = section.parentElement?.closest('details.form-section')) {
+        section.open = true;
+      }
       field.scrollIntoView({ block: 'center', behavior: 'smooth' });
       /** @type {HTMLElement|null} */ (field.querySelector('.control input:not([type=color]), .control select'))?.focus({ preventScroll: true });
       field.classList.remove('flash');
       void field.offsetWidth;
       field.classList.add('flash');
+      return;
+    }
+    const heading = app.querySelector('.card:not(.filtered-out):not(.folded) .form-section:not(.filtered-out) > summary');
+    if (heading) {
+      heading.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      heading.focus({ preventScroll: true });
       return;
     }
     const card = /** @type {HTMLElement|null} */ (app.querySelector('.card:not(.filtered-out)'));
@@ -760,6 +904,7 @@
         card.classList.toggle('folded', name === 'foldAll');
         if (name === 'foldAll') folded.add(uri); else folded.delete(uri);
       });
+      updateToolbar();
       saveState();
     } else if (name === 'focusFilter') {
       openFilter();
@@ -775,7 +920,7 @@
   }
 
   function tool(iconName, text, title, onclick) {
-    return h('button', { className: text ? 'tool' : 'tool icon-only', title, onclick }, icon(iconName), text ? h('span', {}, text) : '');
+    return h('button', { className: text ? 'tool' : 'tool icon-only', 'aria-label': text || title, title, onclick }, icon(iconName), text ? h('span', {}, text) : '');
   }
 
   function icon(name) {

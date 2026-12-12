@@ -14,29 +14,16 @@
   <link rel="stylesheet" href="scene.css">
 </head>
 <body>
+  <div class="guide"><img src="../../media/icon.png" alt="">Colab Forms <span id="hint"></span></div>
   <div class="window">
-    <nav class="activity">
-      <i class="codicon codicon-files"></i>
-      <i class="codicon codicon-search"></i>
-      <i class="codicon codicon-source-control"></i>
-      <i class="codicon codicon-extensions"></i>
-      <span class="forms-icon active"><img src="../../media/activity.svg" alt=""></span>
-    </nav>
     <section class="editor">
       <div class="tabs">
         <div class="tab active"><i class="codicon codicon-notebook"></i> showcase.ipynb</div>
       </div>
-      <div class="nb-toolbar">
-        <span><i class="codicon codicon-add"></i> Code</span>
-        <span><i class="codicon codicon-add"></i> Markdown</span>
-        <span><i class="codicon codicon-run-all"></i> Run All</span>
-        <span><i class="codicon codicon-symbol-parameter"></i> Forms</span>
-        <span class="kernel"><i class="codicon codicon-vm"></i> Python 3.11</span>
-      </div>
       <div class="notebook" id="notebook"></div>
     </section>
     <aside class="sidebar">
-      <div class="side-title">COLAB FORMS: FORM</div>
+      <div class="tabs"><div class="tab">Chat</div><div class="tab active">Colab Forms</div></div>
       <iframe id="panel" src="panel-frame.html" title="Forms panel"></iframe>
     </aside>
   </div>

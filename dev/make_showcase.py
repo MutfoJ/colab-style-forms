@@ -40,7 +40,8 @@ It works unchanged in Colab, and in VS Code it gets:
 
 **Try this:** find the saved plot in **Live wave explorer**. Select a Python kernel with NumPy and Matplotlib
 from the notebook toolbar, then change **amplitude** in the Forms panel to redraw the wave. Run **Slow job** to
-watch the timer.
+watch the timer. Click **Save run** and press Enter to keep a snapshot, then open **History** to preview
+the plot or open an editable copy. Try **Save a classifier** below to restore a model.
 """),
 
     code("""
@@ -79,11 +80,13 @@ print(f"   validation split: {val_split:.0%}   augmentation: {'on' if augment el
     code("""
 # @title 🏋️ Training hyperparameters
 # @markdown The code stays visible here. Edit with the CodeLens above each line, or in the panel.
-# @markdown ### Optimizer
+# @markdown # Training
+# @markdown ## Optimizer
 optimizer = "adamw"  # @param ["adam", "adamw", "sgd", "rmsprop"]
+# @markdown ### Learning rate and decay
 learning_rate = 0.0003  # @param {type:"number"}
 weight_decay = 0.01  # @param {type:"slider", min:0, max:0.1, step:0.005}
-# @markdown ### Schedule
+# @markdown ## Schedule
 epochs = 30  # @param {type:"slider", min:1, max:200, step:1}
 batch_size = 64  # @param [16, 32, 64, 128, 256]
 scheduler = "cosine"  # @param ["constant", "cosine", "step", "one-cycle"] {allow-input: true}
@@ -201,6 +204,21 @@ ax.set_xlabel("t")
 ax.legend(loc="upper right")
 plt.show()
 """, form=True),
+
+    code("""
+# @title Save a classifier
+# @markdown Run this cell, click **Save run** and keep `classifier` checked. After restarting the kernel, run an import cell, then use **History** → **Restore**.
+neighbors = 3  # @param {type:"slider", min:1, max:5, step:2}
+try:
+    from sklearn.neighbors import KNeighborsClassifier
+except ImportError:
+    print("This optional example needs scikit-learn. The other examples work without it.")
+else:
+    classifier = KNeighborsClassifier(n_neighbors=neighbors)
+    classifier.fit([[0], [1], [2], [6], [7], [8]], ["low"] * 3 + ["high"] * 3)
+    print("Try this after restoring the model: classifier.predict([[7]])")
+    print(classifier.predict([[7]]))
+"""),
 
     code("""
 # @title ⏱️ Slow job (watch the live timer)

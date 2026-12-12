@@ -2,39 +2,37 @@
 
 <img src="media/icon.png" width="84" height="84" align="right" alt="Colab-Style Forms icon">
 
-**Colab `# @param` forms for Jupyter notebooks in VS Code.** Edit sliders, dropdowns, switches, dates, colors
-and paths. The Forms panel groups controls by cell and shows LaTeX, run timers and an outline.
+**Turn Colab `# @param` lines into interactive forms in VS Code.** Adjust a slider to update the Python
+source, organize long cells into folding sections, and keep trained models and plots in **Saved Runs**.
 
-```python
-# @title Training config { run: "auto" }
-# @markdown ### Hyperparameters  ·  step size $\eta$
-learning_rate = 0.001  # @param {type:"number"}
-epochs = 20  # @param {type:"slider", min:1, max:100, step:1}
-optimizer = "adam"  # @param ["adam", "sgd", "rmsprop"]
-use_amp = True  # @param {type:"boolean"}
-```
-
-Every control **rewrites the value in the cell source**. Your values travel with the notebook when you open
-it in Colab or Jupyter, or run it with papermill.
-
----
+[Get started](#get-started) · [Saved Runs](#saved-runs) · [Syntax](#syntax-reference-colab-compatible) · [Settings](#settings) · [FAQ](#faq)
 
 ![Dragging a slider updates the notebook source and plot in the wave explorer demo](images/demo.gif)
-
-| Form panel | Smart filter | LaTeX and live timer |
-|---|---|---|
-| ![Form panel](images/panel.png) | ![Filter](images/filter.png) | ![LaTeX and timer](images/latex-timer.png) |
 
 [Watch the MP4](images/demo.mp4) · [Browse the source](https://github.com/MutfoJ/colab-style-forms)
 
 ## Get started
 
-1. In VS Code 1.106 or later, install Colab-Style Forms and the [Jupyter extension](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter).
-2. The first run opens an editable showcase with a saved wave plot and the Forms panel when VS Code’s
-   **Open Walkthroughs on Install** setting is enabled. To revisit it, run **Colab Forms: See Demo** from the
-   Command Palette. You can also open a Python `.ipynb` in VS Code or download [the showcase notebook](samples/showcase.ipynb).
-3. Open **Colab Forms** in the Secondary Side Bar or choose **Forms → Open Forms Panel** in the notebook toolbar.
-4. Change a field and save the notebook. To run the example cells, select a Python kernel. The plot cells use NumPy and Matplotlib.
+1. Install [Colab-Style Forms](https://marketplace.visualstudio.com/items?itemName=DFV.colab-style-forms) and [Jupyter](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter) in VS Code 1.106 or later.
+2. Open a Python `.ipynb` and choose **Forms → Open Forms Panel** in the notebook toolbar. Or run **Colab Forms: See Demo** from the Command Palette.
+3. Paste the example below into a code cell. Move **epochs** and watch the value change in your code. Fold **Optimizer** to hide just that group.
+
+```python
+# @title Training setup
+# @markdown # Training
+epochs = 20  # @param {type:"slider", min:1, max:100, step:1}
+# @markdown ## Optimizer
+optimizer = "adam"  # @param ["adam", "sgd", "rmsprop"]
+# @markdown ### Learning rate
+learning_rate = 0.001  # @param {type:"number"}
+```
+
+Edits travel with the notebook to Colab or Jupyter. Add `{ run: "auto" }` at the end of the title line
+to rerun a cell when a value changes.
+
+The [showcase notebook](samples/showcase.ipynb) opens on first run when **Open Walkthroughs on Install** is enabled.
+Its saved plot is visible without a kernel. To redraw it, choose a Python kernel with NumPy and Matplotlib
+and drag **amplitude** in **Live wave explorer**.
 
 ### Side-by-side layout
 
@@ -47,10 +45,104 @@ To edit with Chat open, choose **Forms → Open Forms Beside Notebook** from the
 button in the Form view. This opens a **Colab Forms** editor tab. Drag it between editor groups and resize the
 divider for a half-and-half layout.
 
-## Features
+## Saved Runs
 
-### The Forms panel
-Open the **Colab Forms** tab in the Secondary Side Bar.
+![Queue a save, check the classifier output in History, restore the model or copy matching paths](images/runs.gif)
+
+**Try it in the demo.** Run **Save a classifier** with scikit-learn installed. Click **Save run**, keep
+`classifier` checked and press **Enter**. In a fresh kernel, run an import cell, choose **History → Restore**
+and confirm the selected object. Run `classifier.predict([[7]])` to check the restored model.
+
+### Save a run
+
+Open a saved local notebook in a trusted workspace. Click **Save run** in the Forms panel or choose
+**Forms → Save Run…** in the notebook toolbar. Press **Enter** to accept the selection. Code and form
+values are always included. Plots and text outputs are selected by default, even without a kernel.
+
+Run a Python cell first to include live variables. The first time, Jupyter may ask you to allow kernel
+access. The extension inspects named objects in the notebook’s Python session and remembers your choices.
+It suggests supported models and training state. You can also select tables, arrays and numbers. Detection
+uses types and available state, so check which models you want to keep. A built model may still be untrained.
+
+**Still running?** Click **Save run** once to queue a save. Keep VS Code and the notebook open. When the kernel
+settles, the extension uses your previous choices, with defaults for newly detected variables. Click **Queued**
+to cancel. For unattended saves, grant Jupyter access during a first manual save before stepping away. If a
+cell fails or is interrupted, the extension tries to keep a **Partial run** with whatever is available.
+
+### Browse and restore
+
+- **History** opens a draggable **Saved Runs** tab. Search by model, run name or form value. Expand a run to
+  preview a plot or text, inspect variables, rename the run, reveal its folder or move it to the trash.
+- **Open copy** opens the saved source and supported outputs in a new, unsaved notebook. Your current code stays intact.
+- **Restore** loads selected objects into the notebook named at the top. Start its local kernel by running a setup
+  cell first. To use a run from a different notebook in the same project, switch to **All notebooks**.
+  Review the destination and variable names before confirming. A restore can partially succeed.
+- **Copy path** copies the absolute path to `manifest.json`. Give it to an assistant with access to the project.
+  The manifest lists the saved files, variable names, load instructions, library versions, parameters and warnings.
+  For example, ask it to use the saved array and plotting code to redraw a chart. Select the underlying data
+  when saving if you want to change the plot later.
+- **Copy paths** beside the run count copies the entire matching list with notebook names, run labels, dates,
+  object descriptions and manifest paths. Choose **This notebook**, a specific notebook or **All notebooks**.
+  Clear the search to include every run in the selected scope. The list includes results beyond the first page.
+
+### Give an AI assistant the right run
+
+Choose **All notebooks → Copy paths** and paste the list into a chat with access to the project. For example, ask
+
+> Find the latest classifier run with three neighbors. Read its manifest, show which files you would load,
+> and tell me how to reproduce the prediction without training again.
+
+The paths point to local files. A chat outside your workspace needs the relevant files uploaded separately.
+
+### Automatic checkpoints
+
+Turn on **Auto-save models** in History for a notebook. After successful cells settle, the extension saves
+detected models and training state alongside a snapshot. Repeated runs are grouped, with a minimum interval of
+10 seconds between automatic saves, or one minute after saving over 32 MB of objects. The latest three automatic
+checkpoints rotate. Expand one and choose **Name & keep** to retain it. Manual saves stay until you remove them.
+Large saves can occupy the kernel while files are written. If an automatic save fails, check the message
+and re-enable the switch after fixing the issue.
+
+### Stop and resume a training loop
+
+Choose **History → Loop template**. Paste it into its own cell, set `epochs`
+and replace `train_one_epoch()` with the training step. Keep your model, optimizer and scheduler in named
+notebook variables. Run the cell by itself. **Save & Stop** appears in Forms while that loop runs.
+It requests a break after the current epoch, then saves supported state and `next_epoch` when the cell exits successfully.
+After a restart, run your setup cells, restore the checkpoint and rerun the loop cell. Set `next_epoch = 0` for a fresh run.
+
+This requires a local kernel sharing VS Code’s temporary directory. The template checks for a stop request once per epoch.
+It cannot interrupt arbitrary Python code, save an active call stack or recover work after the last completed save.
+Random generators, data-loader positions, custom callbacks and other application state may require your own checkpoints.
+
+### What gets saved
+
+| Object | Storage and restore |
+|---|---|
+| PyTorch modules, optimizers, schedulers and scalers | `.pt` state dictionaries with `weights_only=True` on load. Recreate compatible objects under the same names first. |
+| Keras models, including supported TensorFlow/Keras models | `.keras` with optimizer state when available. Register custom layers first. Keras history restores as a metrics dictionary. |
+| Fitted scikit-learn estimators and pipelines | `.skops` when installed, otherwise `.joblib`. Use matching library versions. |
+| Common XGBoost estimators | Native `.ubj` booster and the estimator class name. |
+| pandas DataFrames | Parquet when an engine is available, otherwise CSV with an index. CSV can change types. |
+| NumPy arrays and numbers | `.npy` without pickle for non-object arrays. Python numbers and booleans use JSON. |
+| Notebook source and output | Current source in `source.ipynb` and separate PNG, JPEG and text files. Outputs are capped at 64 MB and 1,000 items per run. |
+
+Runs live under `.colab-forms/runs/` in the workspace folder, or beside the notebook when opened alone.
+Save the notebook after the first capture to persist its `colabFormsId` metadata. Renaming it within the project
+keeps its history. Copies retaining the ID share history. Auto-save is tied to the file path and needs to be
+enabled again after a rename. If a cell was edited after an observed execution, its previous source is also
+recorded in snapshot cell metadata. A snapshot can include unexecuted changes and outputs from earlier runs.
+
+**Privacy and trust.** Code, parameters, models and outputs may contain secrets or private data. Runs are
+written locally and may sync through your folder provider. The extension creates a local Git ignore rule for runs
+when the folder has no existing rule file. Check what you share. Only restore trusted artifacts. Joblib uses
+pickle and can execute arbitrary code. The extension never runs the saved notebook source on restore.
+
+## The Forms panel
+
+| Nested sections | Search | LaTeX and live timer |
+|---|---|---|
+| ![Folding parameter groups](images/panel.png) | ![Filter by color](images/filter.png) | ![LaTeX and timer](images/latex-timer.png) |
 
 - One **card per form cell**, colored, foldable, with its title, an *auto-run* badge, and the run status: a
   **live timer** while the cell runs (`[3] ⟳ 12.4 s`), then the last run (`[3] ✓ 1.2 s`).
@@ -59,6 +151,8 @@ Open the **Colab Forms** tab in the Secondary Side Bar.
 - **Double-click a parameter name** to jump to it in the code: the code is shown if it was hidden, the cursor
   lands on the name and the line flashes.
 - A cell with only a `# @title` shows as a slim title bar marked **code only**, as in Colab.
+- Click a `# @markdown #`, `##` or `###` heading to fold its text and controls. Deeper headings nest inside
+  their parent section. A heading used as the card title folds with the card when it covers the entire cell.
 - **LaTeX** in `# @markdown` text supports `$x^2$`, `$$\frac{1}{\gamma}$$`, `\(…\)` and `\[…\]` with KaTeX.
 - Real controls: **sliders** with a linked number box and range scale, **switches**, **dropdowns** (with free
   input when `allow-input` is set), **number**, **date** and **text** fields, and Python **expression** fields.
@@ -71,7 +165,10 @@ Open the **Colab Forms** tab in the Secondary Side Bar.
   name, a value or a kind (`slider`, `color`, `file`, `auto`, `hidden`, `warning`…). Matches are highlighted,
   **Enter** jumps to the first one, **Esc** clears and closes.
 - **Jump chips** for every form (scroll them with the mouse wheel), and fold / unfold all.
-- Toolbar: **Run forms**, **Run all**, **Hide code**, **Show code**, insert field, settings.
+- The toolbar keeps **Run forms**, **Run all**, **Save run** and **History** in the same order. The fold and
+  eye buttons switch actions in place. **Panel options** (`…` beside the notebook name) includes **Hide code-only cards**,
+  **Compact layout**, **Insert form field** and **Panel settings**. Hiding cards also hides their jump chips.
+  **Run forms** still executes every form cell.
 
 ### In the notebook
 - **CodeLens** controls above each `# @param` line (click to edit) and **Run · Panel · Hide code** above the
@@ -145,15 +242,15 @@ still understood, but you don't need it.
 | `colabForms.panel.cardColors` | `true` | A different accent color per card |
 | `colabForms.panel.accentColor` | *(theme)* | Color of sliders and switches, e.g. `#f59e0b` |
 
-The gear button in the panel opens these settings.
+Open **Panel options → Panel settings** to adjust these settings.
 
 ---
 
 ## FAQ
 
 **Does it change how my notebook runs?**
-No. It only edits the text of your cells (and the `cellView` metadata when you hide code). Kernels, outputs and
-renderers are untouched.
+Forms edit cell text and code visibility metadata. VS Code and Jupyter handle cell execution.
+Saved Runs uses the Jupyter kernel API for Python object discovery, saving and restoring. Automatic model saves are opt-in.
 
 **Will my notebook still work in Colab?**
 Yes. The extension reads and writes exactly Colab's syntax. Color and path pickers are chosen from names and values,

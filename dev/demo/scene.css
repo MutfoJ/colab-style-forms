@@ -11,7 +11,10 @@ html, body {
   font-size: 13px;
 }
 
-.window { display: flex; height: 720px; }
+.guide { display: flex; gap: 12px; align-items: center; padding: 0 24px; height: 62px; font-size: 19px; font-weight: 600; color: white; background: #111620; border-bottom: 1px solid #344155; }
+.guide img { width: 34px; border-radius: 6px; }
+.guide span { color: #b8e4ff; margin-left: 18px; border-left: 1px solid #455870; padding-left: 26px; font-weight: 400; }
+.window { display: flex; height: 658px; }
 
 .activity {
   width: 48px;
@@ -64,7 +67,7 @@ html, body {
   border-radius: 4px;
   background: #1a1a1a;
   font-family: Consolas, "Courier New", monospace;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 19px;
   white-space: pre;
   overflow: hidden;
@@ -88,7 +91,7 @@ html, body {
 .cellbar .ok { color: #73c991; }
 
 .output { padding: 8px 0 0 0; }
-.output img { display: block; width: 640px; height: 240px; border-radius: 2px; }
+.output img { display: block; width: 680px; height: 255px; border-radius: 4px; }
 
 .collapsed-code {
   padding: 6px 12px;
@@ -100,7 +103,7 @@ html, body {
 }
 
 .sidebar {
-  width: 420px;
+  width: 445px;
   flex: none;
   display: flex;
   flex-direction: column;

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- Fold nested `# @markdown` sections within a cell. Search reveals matching fields and restores the folds when cleared.
+- Save notebook source, parameters, plot and text outputs, plus selected Python models, training state, arrays and tables.
+- Browse **Saved Runs** in its own tab. Preview outputs, open a working copy, restore selected variables or copy the manifest path.
+- Queue a one-time save during execution. Copy the full list of matching manifest paths for one notebook or the project.
+- Enable automatic model checkpoints per notebook. Keep the latest three automatic saves and name the ones you want to retain.
+- Use the optional Python loop template for **Save & Stop** at the next epoch boundary.
+- The sidebar and editor share a single toolbar with fold and code visibility toggles. Hide code-only cards from **Panel options**.
+- Try saving and restoring a classifier in the updated showcase.
+
 ## 0.3.2
 
 - **Open Forms Beside Notebook** opens a draggable editor tab, so the notebook, Forms, and Chat can stay visible together.

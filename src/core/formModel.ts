@@ -5,12 +5,13 @@
 
 import { displayValue, isExpressionValue, UiValue } from './literal';
 import { LooseValue, optionLabel } from './loose';
-import { MarkdownOptions, renderMarkdownBlock } from './markdown';
+import { MarkdownOptions, parseMarkdownHeading, renderMarkdownBlock, renderMarkdownInline } from './markdown';
 import { FormSpec, formHeading } from './parser';
 import { validateParamValue } from './validation';
 
 export type ItemModel =
   | { kind: 'markdown'; html: string }
+  | { kind: 'section'; key: string; level: number; html: string }
   | {
       kind: 'param';
       key: string;
@@ -44,6 +45,14 @@ export interface FormContent {
 /** `keyPrefix` (the cell URI) makes each param key unique across the notebook. */
 export function buildFormContent(spec: FormSpec, keyPrefix: string, md: MarkdownOptions = {}): FormContent {
   const heading = formHeading(spec);
+  const firstItem = spec.items.find((item) => item.kind === 'param' || item.text.trim());
+  const rootHeading = firstItem?.kind === 'markdown' && firstItem.line === heading?.markdownLine
+    ? parseMarkdownHeading(firstItem.text) : undefined;
+  const titleCoversCell = rootHeading && !spec.items.some((item) => {
+    if (item.kind !== 'markdown' || item.line === heading?.markdownLine) return false;
+    const other = parseMarkdownHeading(item.text);
+    return other && other.level <= Math.min(rootHeading.level, 3);
+  });
   const items: ItemModel[] = [];
   let markdown: string[] = [];
   const flushMarkdown = () => {
@@ -53,8 +62,20 @@ export function buildFormContent(spec: FormSpec, keyPrefix: string, md: Markdown
 
   for (const item of spec.items) {
     if (item.kind === 'markdown') {
-      // A heading already used as the card title is not repeated in the body.
-      if (item.line !== heading?.markdownLine) markdown.push(item.text);
+      const section = parseMarkdownHeading(item.text);
+      // The card already folds a leading title that covers the entire cell.
+      if (item.line === heading?.markdownLine && (titleCoversCell || !section || section.level > 3)) continue;
+      if (section && section.level <= 3) {
+        flushMarkdown();
+        items.push({
+          kind: 'section',
+          key: `${keyPrefix}#section:${item.line}`,
+          level: section.level,
+          html: renderMarkdownInline(section.text, md),
+        });
+      } else {
+        markdown.push(item.text);
+      }
       continue;
     }
     flushMarkdown();

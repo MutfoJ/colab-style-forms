@@ -8,6 +8,7 @@ import { FormPanel } from './formPanel';
 import { applyFormOnlyState, findCell, formCells, isFormNotebook, isFormOnly, NOTEBOOK_TYPE, NotebookTracker, recordCodeVisible, setInputCollapsed } from './notebook';
 import { FormOutlineProvider, FormSymbolProvider } from './outline';
 import { FormStatusBarProvider } from './statusBar';
+import { Runs } from './runs';
 
 const DEMO_OPENED_KEY = 'demoOpened';
 
@@ -19,7 +20,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const codeLens = new ParamCodeLensProvider();
   const statusBar = new FormStatusBarProvider();
   const diagnostics = new FormDiagnostics();
-  const panel = new FormPanel(context.extensionUri, tracker, executions);
+  const runs = new Runs(context, tracker);
+  const panel = new FormPanel(context.extensionUri, tracker, executions, runs);
   const outline = new FormOutlineProvider(tracker, executions);
   const outlineView = vscode.window.createTreeView('colabForms.outline', {
     treeDataProvider: outline,
@@ -29,7 +31,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const openDemo = async () => {
     await context.globalState.update(DEMO_OPENED_KEY, true);
     const sample = vscode.Uri.joinPath(context.extensionUri, 'samples', 'showcase.ipynb');
-    const copy = vscode.Uri.joinPath(context.globalStorageUri, 'Colab Forms Showcase.ipynb');
+    const copy = vscode.Uri.joinPath(context.globalStorageUri, 'Colab Forms Showcase 0.4.ipynb');
     await vscode.workspace.fs.createDirectory(context.globalStorageUri);
     try {
       await vscode.workspace.fs.copy(sample, copy, { overwrite: false });
@@ -37,7 +39,11 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!(error instanceof vscode.FileSystemError && error.code === 'FileExists')) throw error;
     }
 
-    const notebook = await vscode.workspace.openNotebookDocument(copy);
+    // Desktop profiles expose local globalStorage through vscode-userdata.
+    // Use its real file URI so Jupyter and Saved Runs share the notebook path.
+    const notebook = await vscode.workspace.openNotebookDocument(
+      copy.scheme === 'vscode-userdata' ? vscode.Uri.file(copy.fsPath) : copy,
+    );
     const waveCell = formCells(notebook).find(({ spec }) => spec.title?.text.includes('Live wave explorer'))?.cell;
     const editor = await vscode.window.showNotebookDocument(notebook, { preview: false });
     if (waveCell) {
@@ -88,6 +94,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     tracker,
+    runs,
+    runs.onDidChange(refreshViews),
     executions,
     executions.onDidChange(() => refreshViews()),
     diagnostics,

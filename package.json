@@ -1,8 +1,8 @@
 {
   "name": "colab-style-forms",
   "displayName": "Colab-Style Forms",
-  "description": "Colab-compatible # @param forms for Jupyter notebooks, with sliders, dropdowns, and run timers in the right-hand sidebar.",
-  "version": "0.3.2",
+  "description": "Colab # @param forms in the right sidebar of VS Code. Fold notebook sections, queue saves, restore models and copy run paths for AI.",
+  "version": "0.4.0",
   "publisher": "DFV",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -30,7 +30,11 @@
     "slider",
     "parameters",
     "ipywidgets",
-    "papermill"
+    "papermill",
+    "checkpoints",
+    "pytorch",
+    "keras",
+    "scikit-learn"
   ],
   "main": "./out/extension.js",
   "activationEvents": [
@@ -167,6 +171,24 @@
         "title": "Open Settings",
         "category": "Colab Forms",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "colabForms.saveRun",
+        "title": "Save Run…",
+        "category": "Colab Forms",
+        "icon": "$(save)"
+      },
+      {
+        "command": "colabForms.history",
+        "title": "Saved Runs",
+        "category": "Colab Forms",
+        "icon": "$(history)"
+      },
+      {
+        "command": "colabForms.stop",
+        "title": "Save & Stop at End of Epoch",
+        "category": "Colab Forms",
+        "icon": "$(debug-stop)"
       }
     ],
     "submenus": [
@@ -208,6 +230,14 @@
         {
           "command": "colabForms.insertField",
           "group": "4_edit@1"
+        },
+        {
+          "command": "colabForms.saveRun",
+          "group": "2_run@2"
+        },
+        {
+          "command": "colabForms.history",
+          "group": "2_run@3"
         }
       ],
       "notebook/cell/title": [
@@ -234,56 +264,6 @@
           "command": "colabForms.openBeside",
           "when": "view == colabForms.form",
           "group": "navigation@0"
-        },
-        {
-          "command": "colabForms.runAllForms",
-          "when": "view == colabForms.form || view == colabForms.outline",
-          "group": "navigation@1"
-        },
-        {
-          "command": "colabForms.hideAllCode",
-          "when": "view == colabForms.form || view == colabForms.outline",
-          "group": "navigation@2"
-        },
-        {
-          "command": "colabForms.showAllCode",
-          "when": "view == colabForms.form || view == colabForms.outline",
-          "group": "navigation@3"
-        },
-        {
-          "command": "colabForms.panel.foldAll",
-          "when": "view == colabForms.form",
-          "group": "navigation@4"
-        },
-        {
-          "command": "colabForms.panel.unfoldAll",
-          "when": "view == colabForms.form",
-          "group": "1_panel@1"
-        },
-        {
-          "command": "colabForms.panel.filter",
-          "when": "view == colabForms.form",
-          "group": "1_panel@2"
-        },
-        {
-          "command": "colabForms.panel.toggleDensity",
-          "when": "view == colabForms.form",
-          "group": "1_panel@3"
-        },
-        {
-          "command": "colabForms.runAll",
-          "when": "view == colabForms.form || view == colabForms.outline",
-          "group": "2_run@1"
-        },
-        {
-          "command": "colabForms.insertField",
-          "when": "view == colabForms.form || view == colabForms.outline",
-          "group": "3_edit@1"
-        },
-        {
-          "command": "colabForms.openSettings",
-          "when": "view == colabForms.form || view == colabForms.outline",
-          "group": "4_settings@1"
         }
       ],
       "view/item/context": [
@@ -335,10 +315,6 @@
         },
         {
           "command": "colabForms.showCode",
-          "when": "false"
-        },
-        {
-          "command": "colabForms.panel.filter",
           "when": "false"
         }
       ]
@@ -543,6 +519,7 @@
     "@types/node": "^20.0.0",
     "@types/vscode": "1.90.0",
     "@vscode/codicons": "^0.0.46-24",
+    "@vscode/jupyter-extension": "^1.1.1",
     "@vscode/vsce": "^4.1.1",
     "katex": "^0.16.47",
     "typescript": "^5.4.0"

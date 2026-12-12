@@ -10,6 +10,7 @@
  */
 
 import { isPlainObject, LooseParseError, LooseValue, parseLooseSequence } from './loose';
+import { parseMarkdownHeading } from './markdown';
 
 export type ParamType =
   | 'string'
@@ -270,8 +271,8 @@ export function formHeading(spec: FormSpec): { text: string; markdownLine?: numb
   }
   for (const item of spec.items) {
     if (item.kind === 'markdown') {
-      const h = /^#{1,6}\s+(.*)$/.exec(item.text.trim());
-      if (h) return { text: h[1].replace(/[*_`]/g, ''), markdownLine: item.line };
+      const heading = parseMarkdownHeading(item.text);
+      if (heading) return { text: heading.text.replace(/[*_`]/g, ''), markdownLine: item.line };
     }
   }
   return undefined;

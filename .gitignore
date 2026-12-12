@@ -4,3 +4,5 @@ out/
 .ipynb_checkpoints/
 dev/panel-preview/model.js
 .claude/
+__pycache__/
+.colab-forms/
