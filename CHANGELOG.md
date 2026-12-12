@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3
+
+- Restore models saved with a different Python version, such as a Colab model on your computer. Version 0.4.2 could
+  appear to restore them, then fail on `predict`. Runs saved with 0.4.2 work too, with no need to save them again.
+- Name the library versions to install when a model can't load because they differ.
+- Keep unrelated notebook variables out of `source.py` and use public import paths.
+
 ## 0.4.2
 
 - Save each model with its weights and the code that defines it, then restore it in a fresh kernel without running

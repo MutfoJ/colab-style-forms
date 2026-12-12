@@ -1,5 +1,8 @@
 """Train in one Jupyter kernel, restore in a new one: python dev/test_kernel.py
 
+Pass another Python executable to train there, like a Colab kernel with a different version:
+python dev/test_kernel.py path/to/other/python
+
 Needs ipykernel, torch, scikit-learn and cloudpickle. LightGBM, CatBoost and Keras are used when installed.
 """
 import atexit
@@ -13,7 +16,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from jupyter_client.manager import start_new_kernel
+from jupyter_client.manager import KernelManager
 
 SOURCE = (Path(__file__).resolve().parents[1] / "runtime" / "runs.py").read_text(encoding="utf-8")
 
@@ -166,8 +169,13 @@ CHECKS = dict(
 
 
 class Kernel:
-    def __init__(self, folder):
-        self.manager, self.client = start_new_kernel(kernel_name="python3", cwd=str(folder))
+    def __init__(self, folder, python=sys.executable):
+        self.manager = KernelManager(kernel_name="python3")
+        self.manager.kernel_spec.argv[0] = python
+        self.manager.start_kernel(cwd=str(folder))
+        self.client = self.manager.client()
+        self.client.start_channels()
+        self.client.wait_for_ready(timeout=120)
         atexit.register(self.manager.shutdown_kernel, now=True)
 
     def run(self, code):
@@ -214,7 +222,7 @@ def check(root):
         else:
             print("skip", package)
 
-    first = Kernel(root)
+    first = Kernel(root, *sys.argv[1:2])
     first.run(f"FOLDER = {str(helpers)!r}")
     for cell in cells:
         first.run(cell)

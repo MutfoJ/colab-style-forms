@@ -20,7 +20,7 @@ Press **F5** to launch the Extension Development Host and open `samples/showcase
 - Run **Live wave explorer** with NumPy and Matplotlib installed in the kernel. Change the amplitude slider and check that the cell runs again and redraws its plot.
 - Run **Save a classifier**, save the selected model, then run **Slow job** and queue a second save. Check **History → Copy paths** and preview the saved output. In another local notebook, start a kernel, select **All notebooks** and restore the classifier.
 
-The Python tests skip optional packages absent from the test environment. For full coverage use PyTorch, Keras with a supported backend, XGBoost, scikit-learn, pandas, NumPy and a Parquet engine. Install skops to test its serializer and its fallback. `test_kernel.py` trains small models in one Jupyter kernel, restores them in an empty one and compares predictions. It also needs ipykernel and cloudpickle, and uses LightGBM and CatBoost when installed.
+The Python tests skip optional packages absent from the test environment. For full coverage use PyTorch, Keras with a supported backend, XGBoost, scikit-learn, pandas, NumPy and a Parquet engine. Install skops to test its serializer and its fallback. `test_kernel.py` trains small models in one Jupyter kernel, restores them in an empty one and compares predictions. Pass the path of another Python to train there and restore here, which covers Colab running a different version. It also needs ipykernel and cloudpickle, and uses LightGBM and CatBoost when installed.
 
 The parser, value formatting and validation live in `src/core/`. VS Code notebook integration lives in `src/`,
 and the Forms panel client and styles live in `media/`.

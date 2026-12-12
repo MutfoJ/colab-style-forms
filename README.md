@@ -84,7 +84,8 @@ the code that defines it:
 
 - **In VS Code**, choose **History → Restore** in a fresh kernel. You don’t need to run the notebook’s cells first.
 - **In Python**, extract `load_model.py` and run `from load_model import load; model = load("object-0.zip")`.
-- **After a library upgrade**, if the copy no longer loads, rebuild the model from `source.py` and `weights.pt`.
+- **On another Python version**, for example a Colab model on your computer, the loader takes the classes from `source.py`.
+- **After a library upgrade**, if the copy no longer loads, install the versions listed in `RELOAD.md`, or rebuild the model from `source.py` and `weights.pt`.
 
 A model trained on a GPU also loads on a computer without one. If an object can’t be copied whole, for example
 because it holds an open file, you still get its weights and code, and the save shows a warning. The ready-to-use

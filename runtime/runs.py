@@ -11,6 +11,7 @@ import linecache
 import math
 import os
 import re
+import symtable
 import sys
 import sysconfig
 import tempfile
@@ -382,10 +383,57 @@ Only open files you trust: model.pkl contains code.
 """
 import io
 import pickle
+import re
+import sys
+import types
 import zipfile
 
 
+def from_source(text, filename):
+    """Use the classes in source.py with the data in model.pkl. Compiled code only fits one Python version."""
+    scope = {"__name__": "__main__"}
+    exec(compile(text, filename, "exec"), scope)
+    defined = {k: v for k, v in scope.items() if getattr(v, "__module__", None) == "__main__"}
+
+    def make_class(constructor, name, *args):
+        if not isinstance(defined.get(name), type):
+            raise ValueError(f"source.py has no class {name}")
+        return defined[name]
+
+    def make_function(code, scope, name, *args):
+        if isinstance(defined.get(name), types.FunctionType):
+            return defined[name]
+
+        def unavailable(*args, **kwargs):
+            raise RuntimeError(f"The source of {name} was not saved. Use the Python version that saved this model.")
+        return unavailable
+
+    def fill_globals(function, state):
+        for name, value in state[1].get("__globals__", {}).items():
+            scope.setdefault(name, value)  # Values that could not be written in source.py
+
+    return dict(_make_skeleton_class=make_class, _make_skeleton_enum=lambda bases, name, *args: make_class(None, name),
+                _make_function=make_function, _function_setstate=fill_globals, _class_setstate=lambda cls, state: cls,
+                _builtin_type=lambda name: (lambda *args: None) if name == "CodeType" else getattr(types, name))
+
+
 def load(path):
+    """Use the copy as it is on the same Python version, otherwise rebuild its classes from source.py."""
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        notes = archive.read("RELOAD.md").decode() if "RELOAD.md" in names else ""
+        source = archive.read("source.py").decode() if "source.py" in names else ""
+    version = re.search(r"with Python (\\d+)\\.(\\d+)", notes)
+    if version is None or tuple(map(int, version.groups())) == sys.version_info[:2]:
+        try:
+            return read(path, {})
+        except Exception:
+            if not source:
+                raise
+    return read(path, from_source(source, f"{path}/source.py"))
+
+
+def read(path, replace):
     with zipfile.ZipFile(path) as archive:
         names, tensors, cache = archive.namelist(), {}, {}
         for name in ("weights.pt", "extra.pt"):
@@ -401,6 +449,11 @@ def load(path):
             return device
 
         class Reader(pickle.Unpickler):
+            def find_class(self, module, name):
+                if name in replace and module.split(".")[-1] == "cloudpickle":
+                    return replace[name]
+                return super().find_class(module, name)
+
             def persistent_load(self, key):
                 import torch
                 if key[0] == "device":
@@ -495,6 +548,23 @@ def local_source(obj):
         return
 
 
+def outside_names(text):
+    """Names the code takes from the notebook, without its own local variables."""
+    try:
+        stack = [symtable.symtable(text, "source", "exec")]
+    except SyntaxError:
+        return []
+    names = {}
+    while stack:
+        table = stack.pop()
+        stack.extend(table.get_children())
+        for symbol in table.get_symbols():
+            if symbol.is_referenced() and (symbol.is_global() or table.get_type() == "module") and not (
+                    table.get_type() == "module" and symbol.is_assigned()):
+                names[symbol.get_name()] = None
+    return sorted(names)
+
+
 def collect_source(roots):
     """Follow the names used by the model's code to its helpers, constants and imports."""
     imports, constants, blocks, missing, seen, hidden = {}, {}, [], set(), set(), set()
@@ -516,11 +586,7 @@ def collect_source(roots):
             return
         text = inspect.cleandoc("\n" + text) if text[:1].isspace() else text
         scope = getattr(obj, "__globals__", None) or vars(sys.modules.get(obj.__module__, types))
-        try:
-            names = {n.id: None for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Name) and n.id != "_"}
-        except SyntaxError:
-            names = {}
-        for name in names:
+        for name in outside_names(text):
             if name not in scope:
                 continue
             value = scope[name]
@@ -533,6 +599,12 @@ def collect_source(roots):
                     visit(value)
                 elif module and "." not in value.__qualname__ and module != "builtins":
                     real = value.__name__
+                    while "." in module and any(part.startswith("_") for part in module.split(".")):
+                        # Prefer the public import, sklearn.ensemble over sklearn.ensemble._forest
+                        parent = module.rpartition(".")[0]
+                        if getattr(sys.modules.get(parent), real, None) is not value:
+                            break
+                        module = parent
                     imports[name] = f"from {module} import {real}" + ("" if real == name else f" as {name}")
             elif is_secret(name, value):
                 hidden.add(name)
@@ -786,6 +858,13 @@ def restore_bundle(item, path, target):
                     type(restored)._forms_source = archive.read("source.py").decode()
         return restored
     except Exception as exc:
+        with zipfile.ZipFile(path) as archive:
+            saved = re.findall(r"\b(\w+) (\d[\w.+]*)", archive.read("RELOAD.md").decode().partition("with Python ")[2].split("\n")[0])
+        differ = [f"{name} {version}" for name, version in ((n, v.rstrip(".")) for n, v in saved)
+                  if name in sys.modules and getattr(sys.modules[name], "__version__", version) != version]
+        if differ:
+            raise ValueError("Saved with " + ", ".join(differ) + ". Install the same version, restart the kernel and restore again "
+                             f"({type(exc).__name__} {str(exc)[:80]})") from exc
         raise ValueError(f"{type(exc).__name__} {str(exc)[:120]}. Rebuild it with RELOAD.md in {item['file']}") from exc
 
 

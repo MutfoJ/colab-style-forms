@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
-from runs import collect_source, is_secret, run, scan
+from runs import collect_source, is_secret, load, outside_names, run, scan
 
 
 SERVICE_TOKEN = "-".join(["another", "private-value"])  # Built at run time, so it is not in the source
@@ -23,6 +23,20 @@ class Remote:
 
     def predict(self, x):
         return SERVICE_TOKEN, MAX_TOKENS
+
+
+class Scaled:
+    def __init__(self, k):
+        self.k = k
+
+    def predict(self, x):
+        return x * self.k
+
+    def lookup(self):
+        return KINDS["scaled"]
+
+
+KINDS = {"scaled": Scaled}  # Not a literal, so it travels with the data
 
 
 class RunTests(unittest.TestCase):
@@ -192,6 +206,28 @@ class RunTests(unittest.TestCase):
             self.assertIn("class Wrapper", archive.read("source.py").decode())
             self.assertIn("net.weight", archive.read("RELOAD.md").decode())
             self.assertLess(archive.getinfo("weights.pt").file_size, 3500)
+
+    def test_source_ignores_local_names(self):
+        self.assertEqual(outside_names("def f(a, b=LIMIT):\n rows = [x for x in a]\n return helper(rows)\n"), ["LIMIT", "helper"])
+        self.assertEqual(outside_names("class A(Base):\n y = START\n def f(self):\n  y = 1\n  return len(y)\n"),
+                         ["Base", "START", "len"])
+
+    @unittest.skipUnless(importlib.util.find_spec("cloudpickle"), "requires cloudpickle")
+    def test_other_python_version_uses_source(self):
+        saved = self.save(dict(model=Scaled(3)))
+        path = self.folder / saved[0]["file"]
+        with zipfile.ZipFile(path) as archive:
+            files = {n: archive.read(n) for n in archive.namelist()}
+        version = "with Python %d.%d" % sys.version_info[:2]
+        files["RELOAD.md"] = files["RELOAD.md"].decode().replace(version, "with Python 2.7").encode()
+        files["source.py"] = files["source.py"].replace(b"x * self.k", b"x * self.k + 0")  # Proves this copy ran
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        model = load(path)
+        self.assertEqual((model.predict(2), model.__class__.__module__), (6, "__main__"))
+        self.assertEqual(model.predict.__code__.co_filename, f"{path}/source.py")
+        self.assertIs(model.lookup(), type(model))
 
     def test_secret_detection(self):
         for name, value in (("CREDENTIALS", {"user": "x"}), ("db_pwd", "x"), ("passphrase", "x"), ("cfg", {"api_key": "x"}),
