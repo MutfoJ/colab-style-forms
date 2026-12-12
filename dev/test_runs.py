@@ -13,6 +13,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 from runs import run, scan
 
 
+SERVICE_TOKEN = "-".join(["another", "private-value"])  # Built at run time, so it is not in the source
+MAX_TOKENS = 50
+
+
+class Remote:
+    def __init__(self, api_key):
+        self.api_key, self.width = api_key, 3
+
+    def predict(self, x):
+        return SERVICE_TOKEN, MAX_TOKENS
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -180,6 +192,17 @@ class RunTests(unittest.TestCase):
             self.assertIn("class Wrapper", archive.read("source.py").decode())
             self.assertIn("net.weight", archive.read("RELOAD.md").decode())
             self.assertLess(archive.getinfo("weights.pt").file_size, 3500)
+
+    def test_secrets_stay_out_of_readable_files(self):
+        saved = self.transfer("save", dict(model=Remote("t0p-private-value")), [
+            i for i in scan(dict(model=Remote("t0p-private-value")))])
+        self.assertIn("SERVICE_TOKEN, api_key", saved["warnings"][0])
+        self.assertNotIn("private-value", str(saved))
+        with zipfile.ZipFile(self.folder / saved["items"][0]["file"]) as archive:
+            readable = archive.read("source.py").decode() + archive.read("RELOAD.md").decode()
+        self.assertNotIn("private-value", readable)
+        self.assertIn("MAX_TOKENS = 50", readable)
+        self.assertIn("`width` = `3`", readable)
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "requires sklearn")
     def test_estimator(self):

@@ -9,6 +9,7 @@ import json
 import keyword
 import linecache
 import math
+import os
 import re
 import sys
 import sysconfig
@@ -424,6 +425,25 @@ exec(LOADER, globals())
 CODE_LIMIT = 1024**3
 
 
+SECRET_NAME = re.compile(r"secret|passw|credential|api_?key|access_?key|private_?key|auth(?!or)", re.I)
+SECRET_VALUE = re.compile(r"(sk-|hf_|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|AIza|eyJ)[\w.-]{12,}|-----BEGIN |://[^/\s:@]+:[^/\s@]+@")
+
+
+def is_secret(name, value):
+    """Runtime secrets must not reach the readable files. Numbers such as max_tokens are fine."""
+    if type(value) is dict:
+        return any(is_secret(str(k), v) for k, v in value.items())
+    if type(value) in (list, tuple, set):
+        return any(is_secret(name, v) for v in value)
+    if type(value) not in (str, bytes) or not value:
+        return False
+    text = value if type(value) is str else value.decode("latin-1")
+    return bool(SECRET_NAME.search(name) or SECRET_VALUE.search(text)
+                or (re.search("token", name, re.I) and len(text) >= 16)
+                or (len(text) >= 8 and any(v == text for k, v in os.environ.items()
+                                           if SECRET_NAME.search(k) or "TOKEN" in k.upper())))
+
+
 def local_source(obj):
     """Source of a notebook or project function or class. inspect can't read classes typed in a notebook."""
     try:
@@ -449,7 +469,7 @@ def local_source(obj):
 
 def collect_source(roots):
     """Follow the names used by the model's code to its helpers, constants and imports."""
-    imports, constants, blocks, missing, seen = {}, {}, [], set(), set()
+    imports, constants, blocks, missing, seen, hidden = {}, {}, [], set(), set(), set()
 
     def visit(obj):
         # Methods come with their class. Classes built inside a function still need their own copy.
@@ -481,6 +501,9 @@ def collect_source(roots):
                 elif module and "." not in value.__qualname__ and module != "builtins":
                     real = value.__name__
                     imports[name] = f"from {module} import {real}" + ("" if real == name else f" as {name}")
+            elif is_secret(name, value):
+                hidden.add(name)
+                constants[name] = f"{name} = None  # Private value left out"
             else:
                 try:
                     text_value = repr(value)
@@ -494,16 +517,16 @@ def collect_source(roots):
     for root in roots:
         visit(root)
     if not blocks:
-        return "", missing
+        return "", hidden
     note = ["# Defined elsewhere, see source.ipynb in the run folder: " + ", ".join(sorted(missing)) + "\n"] if missing else []
     head = sorted(imports.values()) + [""] + list(constants.values()) + note
-    return "\n".join(head).strip() + "\n\n\n" + "\n\n".join(blocks), missing
+    return "\n".join(head).strip() + "\n\n\n" + "\n\n".join(blocks), hidden
 
 
 def parts(value):
     """Readable names for the tensors and arrays held by a model or its wrapper."""
     torch, numpy = sys.modules.get("torch"), sys.modules.get("numpy")
-    tensors, arrays, classes, seen, facts = {}, {}, [], set(), dict(settings={}, layers={})
+    tensors, arrays, classes, seen, facts = {}, {}, [], set(), dict(settings={}, layers={}, hidden=set())
     queue = deque([("", value)])
     while queue and len(seen) < VISITS:
         name, obj = queue.popleft()
@@ -516,7 +539,10 @@ def parts(value):
             for key, setting in (fields(obj) or {}).items():
                 if (not key.startswith("_") and type(setting) in (int, float, bool, str, tuple, list, dict)
                         and len(facts["settings"]) < 200 and len(repr(setting)) < 400):
-                    facts["settings"][prefix + key] = setting
+                    if is_secret(key, setting):
+                        facts["hidden"].add(prefix + key)
+                    else:
+                        facts["settings"][prefix + key] = setting
         if is_module(obj):
             if len(facts["layers"]) < 20:
                 facts["layers"][name] = repr(obj)[:20000]
@@ -615,7 +641,7 @@ def save_bundle(item, value, path):
     if keras:
         payload = keras_custom(value)
         tensors, arrays, classes, state = {}, {}, list(payload.values()), {}
-        facts = dict(settings={}, layers={})
+        facts = dict(settings={}, layers={}, hidden=set())
     else:
         payload = value
         tensors, arrays, classes, facts = parts(value)
@@ -637,7 +663,7 @@ def save_bundle(item, value, path):
             if not state and not arrays and not keras:
                 raise
             note = f"weights and code saved, but reloading needs your code first ({str(exc)[:160]})"
-        source, missing = collect_source([*dict.fromkeys([*classes, *captured])])
+        source, hidden = collect_source([*dict.fromkeys([*classes, *captured])])
         if not source and "_forms_source" in vars(type(value)):
             source = type(value)._forms_source  # Saved again after a restore
         weights = state
@@ -665,6 +691,9 @@ def save_bundle(item, value, path):
         copy.unlink(missing_ok=True)
         native.unlink(missing_ok=True)
     item["auto"] = note is None
+    hidden |= facts["hidden"]
+    if hidden and note is None:
+        return "model.pkl may contain the private values of " + ", ".join(sorted(hidden)) + ". Don't share it"
     return note
 
 

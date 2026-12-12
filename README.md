@@ -181,7 +181,8 @@ recorded in snapshot cell metadata. A snapshot can include unexecuted changes an
 written locally and may sync through your folder provider. The extension creates a local Git ignore rule for runs
 when the folder has no existing rule file. Check what you share. Only restore trusted artifacts. Model
 zips and older Joblib files use pickle, so restoring one can run the code inside it. The extension never runs
-the saved notebook cells on restore.
+the saved notebook cells on restore. Values that look like passwords, keys or tokens are left out of `source.py` and
+`RELOAD.md`. They may still be inside `model.pkl`, and the save warns you when that can happen.
 
 ## The Forms panel
 

@@ -11,6 +11,7 @@
   XGBoost boosters, PyTorch tensors and state dictionaries, and Keras models with custom layers.
 - Reload models trained on a GPU on a computer without one.
 - Warn when a model can only be saved as weights and code, or when discovery reaches its limits.
+- Leave values that look like passwords, keys or tokens out of the readable source and reload notes.
 
 ## 0.4.1
 
