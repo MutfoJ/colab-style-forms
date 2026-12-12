@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { cleanTable, tableLabel } from '../core/table';
 import { Output, plainFile, Run, Store } from './store';
-import { hide } from './private';
+import { hide, hideHtml, plainText } from './private';
 import { report } from './report';
 import { Entry } from './zip';
 
@@ -30,8 +30,12 @@ export async function readContent(store: Store, run: Run): Promise<Content> {
     if (info.mime === 'text/html') data = Buffer.from(cleanTable(data.toString()) ?? '');
     outputs.push({ info, data });
   }
-  if (outputs.some(o => o.info.mime === 'text/plain' && tableLabel(o.data.toString()))) {
-    await recover(path.resolve(store.project, run.notebook), cells, outputs).catch(() => undefined);
+  const original = path.resolve(store.project, run.notebook);
+  const inside = path.relative(store.project, original);
+  // A shared manifest must not choose which file or network path is read.
+  if (!run.shared && !path.isAbsolute(inside) && inside.split(path.sep)[0] !== '..'
+    && outputs.some(o => o.info.mime === 'text/plain' && tableLabel(o.data.toString()))) {
+    await recover(original, cells, outputs).catch(() => undefined);
   }
   return { run, cells, outputs };
 }
@@ -65,6 +69,19 @@ async function recover(file: string, cells: Cell[], outputs: Content['outputs'])
   }
 }
 
+/** Errors are JSON, where escaped quotes would hide a password from the patterns. */
+function maskError(value: string, clean: (s: string) => string): string | undefined {
+  if (!value.startsWith('{')) return;
+  try {
+    const walk = (v: any): any => typeof v === 'string' ? clean(v) : Array.isArray(v) ? v.map(walk)
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+    const error = JSON.parse(value);
+    return typeof error.name === 'string' && typeof error.message === 'string' ? JSON.stringify(walk(error)) : undefined;
+  } catch {
+    return;
+  }
+}
+
 /** Mask private values in everything readable. `found` receives each place and kind once. */
 export function mask(content: Content): { content: Content; found: string[] } {
   const found = new Set<string>();
@@ -76,7 +93,10 @@ export function mask(content: Content): { content: Content; found: string[] } {
   const cells = content.cells.map((c, i) => ({ ...c, source: text(c.source, 'Cell ' + (i + 1)), metadata: deep(c.metadata, 'Cell ' + (i + 1)) }));
   const outputs = content.outputs.map(({ info, data }) => {
     if (!info.mime.startsWith('text/')) return { info, data };
-    const masked = Buffer.from(text(data.toString(), 'Output of cell ' + info.cell));
+    const where = 'Output of cell ' + info.cell;
+    const value = data.toString();
+    const masked = Buffer.from(info.mime === 'text/html' ? hideHtml(value, kind => found.add(where + ': ' + kind))
+      : maskError(value, s => text(plainText(s), where)) ?? text(plainText(value), where));
     return { info: { ...info, size: masked.length }, data: masked };
   });
   return {

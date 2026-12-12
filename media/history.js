@@ -186,8 +186,8 @@
     if (m.type === 'preview') {
       const box = $('preview-' + m.id);
       if (!box || box.dataset.file !== m.file) return;
-      if (m.file.endsWith('.txt')) box.replaceChildren(node('pre', '', m.value));
-      else if (m.file.endsWith('.html')) box.innerHTML = m.value; // Already reduced to a plain table
+      if (m.mime === 'text/plain') box.replaceChildren(node('pre', '', m.value));
+      else if (m.mime === 'text/html') box.innerHTML = m.value; // Already reduced to a plain table
       else {
         const img = node('img');
         img.alt = 'Saved output';

@@ -5,6 +5,7 @@ import { formLabel, parseForm } from '../core/parser';
 import { cleanTable, tableLabel } from '../core/table';
 import { bytes } from './store';
 import type { Content } from './bundle';
+import { plainText } from './private';
 
 const opts = { math: renderMath };
 
@@ -37,7 +38,7 @@ export function markdown(source: string): string {
 
 /** Terminal text without colour codes. Progress bars keep only their last state. */
 function terminal(text: string): string {
-  return text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map(l => l.replace(/\r+$/, '').split('\r').pop()).join('\n').trimEnd();
+  return plainText(text).split('\n').map(l => l.replace(/\r+$/, '').split('\r').pop()).join('\n').trimEnd();
 }
 
 function output({ info, data }: Content['outputs'][number]): string {
@@ -111,7 +112,7 @@ export function report({ run, cells, outputs }: Content, numbers: Map<string, st
   const title = esc(named ? run.title : path.basename(run.notebook, '.ipynb'));
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>${title}</title><style>${style}</style></head>
 <body><header><h1>${title}</h1><p class="muted">${esc(path.basename(run.notebook))} · Saved ${esc(run.created.slice(0, 10))}${versions && ' · ' + versions}</p></header>
 <div class="use"><strong>In this zip</strong><ul>

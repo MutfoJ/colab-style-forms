@@ -41,7 +41,7 @@ export async function loadShared(store: Store, zip: string): Promise<{ run: Run;
         }
         if (sha256 && hash.digest('hex') !== sha256) throw new Error(name + ' does not match its checksum.');
       }
-      return { ...run, auto: false, shared: true };
+      return { ...run, auto: false, shared: true, notebook: run.notebook.split(/[\\/]/).pop() || 'notebook.ipynb' };
     }, id);
     return { run: saved, existed: false };
   } finally {

@@ -45,7 +45,7 @@ export class History implements vscode.Disposable {
     const nonce = randomUUID();
     web.html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${web.cspSource}; font-src ${web.cspSource}; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${web.cspSource}; font-src ${web.cspSource}; img-src data:; form-action 'none'; base-uri 'none'">
 <link rel="stylesheet" href="${uri('codicons/codicon.css')}">
 <link rel="stylesheet" href="${uri('history.css')}"></head>
 <body><header><div class="line"><h1>Saved Runs</h1><button id="refresh" title="Refresh" aria-label="Refresh"><i class="codicon codicon-refresh"></i></button>
@@ -131,7 +131,7 @@ export class History implements vscode.Disposable {
         const value = output.mime === 'text/plain' ? data.subarray(0, 4096).toString()
           : output.mime === 'text/html' ? cleanTable(data.toString()) ?? ''
           : 'data:' + output.mime + ';base64,' + data.toString('base64');
-        void this.panel?.webview.postMessage({ type: 'preview', id: run.id, file: output.file, value });
+        void this.panel?.webview.postMessage({ type: 'preview', id: run.id, file: output.file, mime: output.mime, value });
         break;
       }
       case 'rename': {

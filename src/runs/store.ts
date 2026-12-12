@@ -83,7 +83,8 @@ export function validRun(run: Run, id: string): boolean {
       && (a.sha256 === undefined || (string(a.sha256) && /^[a-f0-9]{64}$/.test(a.sha256)))
       && size(a.size) && string(a.kind) && string(a.group) && string(a.format) && string(a.name))
     && Array.isArray(run.outputs) && run.outputs.every(o => o && string(o.file) && /^output-\d+\.(png|jpg|html|txt)$/.test(o.file)
-      && size(o.size) && size(o.cell) && o.cell > 0 && Object.hasOwn(extensions, o.mime));
+      && size(o.size) && size(o.cell) && o.cell > 0 && Object.hasOwn(extensions, o.mime)
+      && o.file.endsWith('.' + extensions[o.mime]));
 }
 
 export async function plainFile(file: string, limit: number): Promise<void> {

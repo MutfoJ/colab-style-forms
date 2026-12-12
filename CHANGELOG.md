@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- Security fixes for shared runs. A zip can no longer put its own HTML in Saved Runs or choose which file is read when you
+  share it again.
+- Find private values in coloured error messages and tables before sharing.
+- Allow only plain appearance styles in saved tables.
+
 ## 0.5.0
 
 - **Share** a saved run as one zip. It has a results page that opens in any browser, the notebook with its outputs, and

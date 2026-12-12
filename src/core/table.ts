@@ -5,17 +5,31 @@
 const TAGS = new Set(('table thead tbody tfoot tr th td caption colgroup col span br hr b i em strong sub sup code pre small '
   + 'p ul ol li h1 h2 h3 h4 h5 h6').split(' '));
 const ELEMENTS = /<(script|button|svg|select|textarea|noscript|template|iframe|object|title)\b[\s\S]*?<\/\1\s*>/gi;
-const UNSAFE_CSS = /url|expression|image|position|content|[@\\<>]/i;
+// Only plain appearance. Nothing here can load a file or cover other parts of the page.
+const PROPERTY = /^(?:color|background(?:-color)?|text-[a-z-]+|font(?:-[a-z-]+)?|border(?:-[a-z-]+)?|padding(?:-[a-z]+)?|(?:min-|max-)?(?:width|height)|vertical-align|white-space|caption-side|line-height|letter-spacing|opacity|display)$/;
+const FUNCTION = /^(?:rgba?|hsla?|linear-gradient|calc)$/;
+
+function declarations(css: string): string {
+  return css.split(';').flatMap(rule => {
+    const m = /^\s*([a-z-]+)\s*:\s*([\w\s#%.,()+-]+(?:!important)?)\s*$/i.exec(rule);
+    return m && PROPERTY.test(m[1].toLowerCase()) && [...m[2].matchAll(/([\w-]*)\s*\(/g)].every(f => FUNCTION.test(f[1].toLowerCase()))
+      ? [m[1] + ': ' + m[2].trim()] : [];
+  }).join('; ');
+}
 
 function attributes(text: string): string {
   let out = '';
   for (const m of text.matchAll(/([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
     const name = m[1].toLowerCase();
     const value = m[2] ?? m[3] ?? m[4];
+    if (name === 'style') {
+      const css = declarations(value);
+      if (css) out += ` style="${css}"`;
+      continue;
+    }
     const safe = name === 'id' ? /^T_[\w-]+$/.test(value)
       : name === 'class' ? /^[\w\s-]+$/.test(value)
-        : name === 'colspan' || name === 'rowspan' ? /^\d{1,4}$/.test(value)
-          : name === 'style' && !UNSAFE_CSS.test(value) && !value.includes('"');
+        : (name === 'colspan' || name === 'rowspan') && /^\d{1,4}$/.test(value);
     if (safe) out += ` ${name}="${value}"`;
   }
   return out;
@@ -24,9 +38,11 @@ function attributes(text: string): string {
 /** pandas prefixes its rules with the table's own ID. Others could restyle the rest of the page. */
 function scoped(css: string): string {
   return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, selectors, rules]) => !UNSAFE_CSS.test(selectors + rules)
-      && selectors.split(',').every(s => /^\s*#T_[\w-]+[\w\s#.:()-]*$/.test(s)))
-    .map(([rule]) => rule.trim()).join('\n');
+    .filter(([, selectors]) => selectors.split(',').every(s => /^\s*#T_[\w-]+[\w\s#.:()-]*$/.test(s)))
+    .flatMap(([, selectors, rules]) => {
+      const css = declarations(rules);
+      return css ? [`${selectors.trim()} { ${css}; }`] : [];
+    }).join('\n');
 }
 
 export function cleanTable(html: string): string | undefined {

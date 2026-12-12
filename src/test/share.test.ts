@@ -10,7 +10,7 @@ import { entries, mask, readContent } from '../runs/bundle';
 import { loadShared } from '../runs/load';
 import { hide } from '../runs/private';
 import { markdown } from '../runs/report';
-import { Run, Store } from '../runs/store';
+import { Run, Store, validRun } from '../runs/store';
 import { writeZip } from '../runs/zip';
 
 const label = '<pandas.io.formats.style.Styler at 0x7cf153950410>';
@@ -168,4 +168,52 @@ test('damaged, foreign and hostile zips add nothing', async t => {
   await attempt(good, data => data.subarray(0, data.length - 400));
   assert.deepEqual((await copy.list()).runs, []);
   assert.deepEqual((await fs.readdir(copy.root).catch(() => [])), []);
+});
+
+test('table styles cannot load files or use escapes to hide a property', () => {
+  for (const style of ['background: u&#114;l(//evil/x)', 'background: url(//evil/x)', 'background: image-set(x)', 'position: fixed',
+    'b&#97;ckground: red', 'background: \\75rl(x)', 'border-image: url(x)', 'width: expression(x)']) {
+    assert.equal(cleanTable(`<table style="${style}"><tr><td>1</td></tr></table>`), '<table><tr><td>1</td></tr></table>', style);
+    assert.doesNotMatch(cleanTable(`<style>#T_a { ${style} }</style><table></table>`)!, /style/, style);
+  }
+  const bar = 'background: linear-gradient(90deg, #d65f5f 50.0%, transparent 50.0%); width: 10em';
+  assert.equal(cleanTable(`<table><td style="${bar}">1</td></table>`), `<table><td style="${bar}">1</td></table>`);
+});
+
+test('private values in coloured errors and escaped tables are hidden', async t => {
+  const { store, run } = await fixture(t);
+  const content = await readContent(store, run);
+  const stack = '\x1b[0;32m----> 1\x1b[0m password\x1b[38;5;241m=\x1b[39m\x1b[38;5;124m"hunter22"\x1b[39m';
+  content.outputs[0] = { info: { ...run.outputs[0] }, data: Buffer.from(JSON.stringify({ name: 'ValueError', message: 'api_key="hunter22"', stack })) };
+  content.outputs[1] = { info: { ...run.outputs[1], file: 'output-1.html', mime: 'text/html' },
+    data: Buffer.from('<table><tr><td>password=&quot;hunter22&quot;</td><td>a &amp; b</td></tr></table>') };
+  content.outputs[2] = { info: run.outputs[2], data: Buffer.from(stack) };
+  const masked = mask(content);
+  for (const { data, info } of masked.content.outputs) {
+    assert.doesNotMatch(data.toString(), /hunter22/);
+    assert.equal(info.size, data.length);
+  }
+  assert.equal(JSON.parse(masked.content.outputs[0].data.toString()).name, 'ValueError');
+  assert.match(masked.content.outputs[1].data.toString(), /<td>a &amp; b<\/td>/);
+});
+
+test('a shared manifest cannot mislabel HTML or choose a file to read', async t => {
+  const { root, store, run } = await fixture(t);
+  assert.ok(!validRun({ ...run, outputs: [{ ...run.outputs[0], file: 'output-0.html' }] }, run.id));
+  const label = { ...run, shared: true };
+  assert.equal((await readContent(store, label)).outputs[0].info.mime, 'text/plain');
+  const outside = new Store(path.join(root, 'private folder'));
+  await fs.cp(path.join(root, '.colab-forms'), path.join(outside.project, '.colab-forms'), { recursive: true });
+  assert.equal((await readContent(outside, { ...run, notebook: '../private folder/demo.ipynb' })).outputs[0].info.mime, 'text/html');
+  await fs.copyFile(path.join(root, run.notebook), path.join(root, 'demo.ipynb'));
+  assert.equal((await readContent(outside, { ...run, notebook: '../demo.ipynb' })).outputs[0].info.mime, 'text/plain');
+  const target = path.join(root, 'run.zip');
+  const list = await entries(store, await readContent(store, run));
+  const manifest = list.find(e => e.name.endsWith('manifest.json'))!;
+  for (const notebook of ['\\\\evil\\share\\x.ipynb', '../../x.ipynb']) {
+    manifest.from = Buffer.from(JSON.stringify({ ...JSON.parse(manifest.from.toString()), notebook }));
+    await writeZip(target, list);
+    const other = new Store(await fs.mkdtemp(path.join(root, 'other-')));
+    assert.equal((await loadShared(other, target)).run.notebook, 'x.ipynb');
+  }
 });

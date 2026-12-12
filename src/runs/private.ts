@@ -1,3 +1,5 @@
+import { escapeHtml } from '../core/markdown';
+
 /** Finds and masks private values in text. Mirrors SECRET_NAME and SECRET_VALUE in runtime/runs.py. */
 const HIDDEN = '[hidden]';
 const NAME = '(?:secret|passw|pwd|pass_?(?:phrase|code)|credential|api_?key|access_?key|private_?key|auth(?!or))';
@@ -26,4 +28,26 @@ export function hide(text: string, found?: (kind: string) => void): string {
     found?.('your computer user name in a folder path');
     return start + 'user';
   });
+}
+
+/** Terminal colours can split a name from its value, so remove them before looking. */
+export function plainText(text: string): string {
+  return text.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '');
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const decode = (text: string) => text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos|nbsp));?/gi, (all, hex, dec, name) => {
+  if (name) return ENTITIES[name.toLowerCase()];
+  const code = parseInt(hex ?? dec, hex ? 16 : 10);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+});
+
+/** Mask the text of sanitized HTML as the reader sees it. Unchanged text keeps its markup. */
+export function hideHtml(html: string, found?: (kind: string) => void): string {
+  return html.split(/(<style>[\s\S]*?<\/style>|<[^>]*>)/).map((part, i) => {
+    if (i % 2) return part;
+    const text = decode(part);
+    const masked = hide(text, found);
+    return masked === text ? part : escapeHtml(masked);
+  }).join('');
 }
