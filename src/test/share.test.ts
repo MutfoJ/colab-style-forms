@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import { cleanTable } from '../core/table';
 import { entries, mask, readContent } from '../runs/bundle';
 import { loadShared } from '../runs/load';
-import { hide } from '../runs/private';
+import { hide, hideHtml } from '../runs/private';
 import { markdown } from '../runs/report';
 import { Run, Store, validRun } from '../runs/store';
 import { writeZip } from '../runs/zip';
@@ -63,13 +63,16 @@ test('private values are hidden and ordinary code is left alone', () => {
     [`x = "${key}"`, key], ['api_key = "hunter22"', 'hunter22'], ['{"password": "hunter22"}', 'hunter22'],
     ['os.environ["HF_TOKEN"] = "abcdefghijklmnop1"', 'abcdefghijklmnop1'], ['db = "postgres://me:hunter22@host/db"', 'hunter22'],
     ['password: str = "hunter22"', 'hunter22'], ['open(r"C:\\Users\\ana lopez\\data.csv")', 'ana lopez'], ['/home/ana/data', 'ana'],
+    ['{"log": "api_key=\\"hunter22\\""}', 'hunter22'], ['password = """hunter22"""', 'hunter22'], ['password = "it\'s hunter22"', 'hunter22'],
+    ['password = "ab\\"cd hunter22"', 'hunter22'], ['{"path": "C:\\\\Users\\\\ana\\\\x"}', 'ana'],
   ]) {
     const kinds: string[] = [];
     assert.ok(!hide(text, k => kinds.push(k)).includes(secret), text);
     assert.ok(kinds.length, text);
   }
   for (const text of ['authors = "Vasile and Wong"', 'max_tokens = 4096', 'tokenizer = "distilbert-base-uncased"', 'key = os.environ["API_KEY"]',
-    'getpass("Password: ") + "x"', 'https://example.com/home/page', '/home/jovyan/work', 'api_key = "[hidden]"']) {
+    'getpass("Password: ") + "x"', 'https://example.com/home/page', '/home/jovyan/work', 'api_key = "[hidden]"', 'postgres://me:[hidden]@host',
+    'risk-adjusted-returns-model', 'pwd = os.getcwd()']) {
     assert.equal(hide(text, () => assert.fail(text)), text);
   }
 });
@@ -216,4 +219,36 @@ test('a shared manifest cannot mislabel HTML or choose a file to read', async t 
     const other = new Store(await fs.mkdtemp(path.join(root, 'other-')));
     assert.equal((await loadShared(other, target)).run.notebook, 'x.ipynb');
   }
+});
+
+test('printed JSON and values split across a table are hidden', async t => {
+  const { store, run } = await fixture(t);
+  const content = await readContent(store, run);
+  const printed = { name: 'db', message: 'ok', password: 'hunter22', nested: { api_key: 'hunter22' } };
+  content.outputs = [{ info: run.outputs[0], data: Buffer.from(JSON.stringify(printed)) }];
+  const masked = mask(content).content.outputs[0].data.toString();
+  assert.doesNotMatch(masked, /hunter22/);
+  assert.equal(JSON.parse(masked).message, 'ok');
+
+  const body = ['MIIEvQIBADANBg', 'kqhkiG9w0BAQEF', 'AASCBKcwggSjAg'];
+  const [begin, end] = ['BEGIN', 'END'].map(s => `-----${s} PRIVATE KEY-----`);
+  for (const key of [[begin, ...body, end].join('<br>'), [begin, ...body, end].join('</td></tr><tr><td>'), [begin, ...body].join('<br>')]) {
+    const kinds: string[] = [];
+    const html = hideHtml(`<table><tr><td>before &amp; <b>x</b></td></tr><tr><td>${key}</td></tr></table>`, k => kinds.push(k));
+    for (const line of body) assert.ok(!html.includes(line), html);
+    assert.match(html, /^<table><tr><td>before &amp; <b>x<\/b><\/td><\/tr><tr><td>\[hidden\]/);
+    assert.deepEqual(kinds, ['private key']);
+  }
+  assert.ok(!hideHtml('<table><td>password=<b>"hunt</b>er22"</td></table>').includes('hunt'));
+  const plain = '<style>\n#T_a td { color: red; }\n</style>\n<table><tr><td>1 &lt; 2</td><td>&#x27;a&#x27;</td></tr></table>';
+  assert.equal(hideHtml(plain), plain);
+});
+
+test('looking for private values stays fast on large unusual outputs', () => {
+  const start = Date.now();
+  for (const piece of ['passw', 'password="', 'password ', 'token_', '-----BEGIN X-----', '\\\\', '://a:', '://', '/home/', '"', 'a:/users/', 'passw\\']) {
+    hide(piece.repeat(Math.ceil(1e6 / piece.length)));
+  }
+  hideHtml('<table>' + '<tr><td>1.234</td><td>/home/ana/x</td></tr>'.repeat(10000) + '</table>');
+  assert.ok(Date.now() - start < 20000, 'took ' + (Date.now() - start) + ' ms');
 });

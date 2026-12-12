@@ -41,19 +41,23 @@ function terminal(text: string): string {
   return plainText(text).split('\n').map(l => l.replace(/\r+$/, '').split('\r').pop()).join('\n').trimEnd();
 }
 
+/** An error as VS Code stores it. Printed JSON with other fields is ordinary text. */
+export function savedError(text: string): Record<string, string> | undefined {
+  if (!text.startsWith('{')) return;
+  try {
+    const error = JSON.parse(text);
+    if ('name' in error && 'message' in error && Object.entries(error).every(([k, v]) =>
+      ['name', 'message', 'stack'].includes(k) && typeof v === 'string')) return error;
+  } catch { /* Ordinary text */ }
+}
+
 function output({ info, data }: Content['outputs'][number]): string {
   if (info.mime.startsWith('image/')) return `<img alt="Plot from cell ${info.cell}" src="data:${info.mime};base64,${data.toString('base64')}">`;
   const text = data.toString();
   if (info.mime === 'text/html') return `<div class="scroll">${cleanTable(text) ?? ''}</div>`;
   if (tableLabel(text)) return '<p class="muted">A styled table was shown here. This run was saved before tables were kept.</p>';
-  if (text.startsWith('{')) {
-    try {
-      const error = JSON.parse(text);
-      if (typeof error.name === 'string' && typeof error.message === 'string') {
-        return `<pre class="error">${esc(terminal(String(error.stack || error.name + ': ' + error.message)))}</pre>`;
-      }
-    } catch { /* Ordinary text */ }
-  }
+  const error = savedError(text);
+  if (error) return `<pre class="error">${esc(terminal(error.stack || error.name + ': ' + error.message))}</pre>`;
   const shown = terminal(text);
   return shown && `<pre>${esc(shown)}</pre>`;
 }

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { cleanTable, tableLabel } from '../core/table';
 import { Output, plainFile, Run, Store } from './store';
 import { hide, hideHtml, plainText } from './private';
-import { report } from './report';
+import { report, savedError } from './report';
 import { Entry } from './zip';
 
 export interface Cell { cell_type: string; metadata: Record<string, any>; source: string; execution_count?: number | null }
@@ -69,17 +69,10 @@ async function recover(file: string, cells: Cell[], outputs: Content['outputs'])
   }
 }
 
-/** Errors are JSON, where escaped quotes would hide a password from the patterns. */
+/** Errors are JSON. Check their decoded text, where colours can be removed first. */
 function maskError(value: string, clean: (s: string) => string): string | undefined {
-  if (!value.startsWith('{')) return;
-  try {
-    const walk = (v: any): any => typeof v === 'string' ? clean(v) : Array.isArray(v) ? v.map(walk)
-      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
-    const error = JSON.parse(value);
-    return typeof error.name === 'string' && typeof error.message === 'string' ? JSON.stringify(walk(error)) : undefined;
-  } catch {
-    return;
-  }
+  const error = savedError(value);
+  return error && JSON.stringify(Object.fromEntries(Object.entries(error).map(([k, v]) => [k, clean(v)])));
 }
 
 /** Mask private values in everything readable. `found` receives each place and kind once. */

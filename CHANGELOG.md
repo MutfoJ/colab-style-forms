@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Find private values that continue across table rows or line breaks, in printed JSON and in triple-quoted text before sharing.
+- Fewer false alarms, such as names containing `risk-`.
+
 ## 0.5.1
 
 - Security fixes for shared runs. A zip can no longer put its own HTML in Saved Runs or choose which file is read when you
