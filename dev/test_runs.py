@@ -5,7 +5,9 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 from runs import run, scan
@@ -88,6 +90,97 @@ class RunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expired"):
             request("read", file="object-0.json", offset=0, length=1)
 
+    def test_nested_paths_and_limits(self):
+        class Experiment:
+            @property
+            def unsafe(self):
+                raise AssertionError("Properties must not be evaluated")
+        exp = Experiment()
+        exp.states = [{"epoch": 5, "secret": "no"}, exp]
+        exp._private = dict(epoch=90)
+        exp.flags = list(range(10000))
+        namespace = {"trial": exp, "alias": exp, "Out": dict(epoch=6)}
+        scan_result = run(dict(action="scan"), namespace)
+        self.assertTrue(scan_result["warnings"])
+        item, = scan_result["items"]
+        self.assertEqual(item["name"], 'trial.states[0]["epoch"]')
+        saved = self.save(namespace)
+        existing = Experiment()
+        self.assertFalse(self.transfer("restore", {"trial": existing}, saved)["warnings"])
+        self.assertEqual(existing.states, [dict(epoch=5)])
+        fresh = {}
+        self.assertFalse(self.transfer("restore", fresh, saved)["warnings"])
+        self.assertEqual(fresh["trial"].states, existing.states)
+        for bad in (dict(saved[0], route=["trial", ["attr", "__class__"]], name="trial.__class__"),
+                    dict(saved[0], name="other"), dict(saved[0], name="trial[99999999]",
+                    route=["trial", ["index", 99999999]])):
+            self.assertTrue(self.transfer("restore", {}, [bad])["warnings"])
+        exp.states = None
+        self.assertTrue(self.transfer("save", namespace, [item])["warnings"])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
+    def test_experiment_prediction_without_setup(self):
+        import torch
+        import numpy as np
+        from torch import nn
+        net = nn.Sequential(nn.Linear(3, 5), nn.ReLU(), nn.Linear(5, 2))
+        features = torch.randn(10, 3)
+        target = net(features).detach()
+        predictor = SimpleNamespace(f=SimpleNamespace(net=net), mean=np.zeros(3), sd=np.ones(3))
+        experiment = SimpleNamespace(final={"nn": predictor}, test_estimates={"nn": target.numpy()})
+        saved = self.save(dict(ush=experiment, weights=net.state_dict(), input_batch=features))
+        by_name = {s["name"]: s for s in saved}
+        self.assertEqual(by_name['ush.final["nn"].f.net']["group"], "Models")
+        self.assertEqual(by_name['ush.final["nn"].mean']["group"], "Training")
+        self.assertEqual(by_name['ush.test_estimates["nn"]']["group"], "Arrays")
+        self.assertEqual(by_name["weights"]["format"], "weights")
+        fresh = {}
+        self.assertFalse(self.transfer("restore", fresh, saved)["warnings"])
+        actual = fresh["ush"].final["nn"].f.net(fresh["input_batch"])
+        torch.testing.assert_close(actual, target)
+        np.testing.assert_array_equal(actual.detach().numpy(), fresh["ush"].test_estimates["nn"])
+        net.load_state_dict(fresh["weights"])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
+    def test_custom_model(self):
+        import torch
+        class Custom(torch.nn.Linear):
+            pass
+        original = Custom(3, 1)
+        saved = self.save(dict(trials=[{"custom": original}]))
+        fresh = {}
+        self.assertFalse(self.transfer("restore", fresh, saved)["warnings"])
+        torch.testing.assert_close(original.weight, fresh["trials"][0]["custom"].weight)
+        manual = [dict(saved[0], auto=False)]
+        self.assertIn("setup", self.transfer("restore", {}, manual)["warnings"][0])
+        target = Custom(3, 1)
+        self.assertFalse(self.transfer("restore", dict(trials=[{"custom": target}]), saved)["warnings"])
+        torch.testing.assert_close(original.weight, target.weight)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
+    def test_wrapper_trained_on_gpu(self):
+        import torch
+        from unittest import mock
+        class Wrapper:
+            def __init__(self):
+                self.device = torch.device("cuda")
+                self.net = torch.nn.Conv1d(1, 2, 3)
+                self.history = torch.arange(1000.)[:3]
+            def predict(self, x):
+                return self.net(x.to(self.device))
+        model = Wrapper()
+        saved = self.save(dict(model=model))
+        self.assertEqual([s["name"] for s in saved], ["model", "model.net", "model.history"])
+        fresh = {}
+        with mock.patch("torch.cuda.is_available", return_value=False):
+            self.assertFalse(self.transfer("restore", fresh, saved)["warnings"])
+        x = torch.ones(1, 1, 5)
+        torch.testing.assert_close(fresh["model"].predict(x), model.net(x))
+        with zipfile.ZipFile(self.folder / saved[0]["file"]) as archive:
+            self.assertIn("class Wrapper", archive.read("source.py").decode())
+            self.assertIn("net.weight", archive.read("RELOAD.md").decode())
+            self.assertLess(archive.getinfo("weights.pt").file_size, 3500)
+
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "requires sklearn")
     def test_estimator(self):
         from sklearn.linear_model import LogisticRegression
@@ -96,6 +189,9 @@ class RunTests(unittest.TestCase):
         fresh = {}
         self.roundtrip(dict(model=model), fresh)
         self.assertEqual(fresh["model"].predict([[1]])[0], 1)
+        fresh = {}
+        self.roundtrip(dict(folds=({2: {"a.b": model}},)), fresh)
+        self.assertEqual(fresh["folds"][0][2]["a.b"].predict([[1]])[0], 1)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
     def test_resume(self):
@@ -121,7 +217,7 @@ class RunTests(unittest.TestCase):
         for a, b in zip(trained["model"].parameters(), fresh["model"].parameters()):
             torch.testing.assert_close(a, b)
         model = self.save(dict(model=trained["model"]))
-        self.assertIn("setup", self.transfer("restore", {}, model)["warnings"][0])
+        self.assertFalse(self.transfer("restore", {}, model)["warnings"])
         wrong = setup(3)
         before = wrong["model"].weight.clone()
         self.assertIn("architecture", self.transfer("restore", wrong, model)["warnings"][0])
@@ -140,6 +236,9 @@ class RunTests(unittest.TestCase):
         np.testing.assert_allclose(fresh["model"].predict(x, verbose=0), model.predict(x, verbose=0))
         self.assertIn("loss", fresh["history"])
         self.assertEqual(int(fresh["model"].optimizer.iterations), int(model.optimizer.iterations))
+        fresh = {}
+        self.roundtrip(dict(project=SimpleNamespace(trained=[model])), fresh)
+        np.testing.assert_allclose(fresh["project"].trained[0].predict(x, verbose=0), model.predict(x, verbose=0))
 
     @unittest.skipUnless(importlib.util.find_spec("xgboost"), "requires xgboost")
     def test_xgboost(self):
@@ -150,6 +249,8 @@ class RunTests(unittest.TestCase):
         fresh = {}
         self.roundtrip(dict(model=model), fresh)
         np.testing.assert_allclose(fresh["model"].predict(x), model.predict(x))
+        self.roundtrip(dict(ensemble={"base": model.get_booster()}), fresh := {})
+        np.testing.assert_allclose(fresh["ensemble"]["base"].predict(xgb.DMatrix(x)), model.predict(x))
 
     @unittest.skipUnless(importlib.util.find_spec("pandas"), "requires pandas and numpy")
     def test_tables(self):
@@ -162,6 +263,10 @@ class RunTests(unittest.TestCase):
         self.roundtrip(dict(table=table, array=array), fresh)
         pd.testing.assert_frame_equal(table, fresh["table"])
         np.testing.assert_equal(array, fresh["array"])
+        nested = {}
+        self.roundtrip(dict(report=SimpleNamespace(results=table, predictions=[array])), nested)
+        pd.testing.assert_frame_equal(nested["report"].results, table)
+        np.testing.assert_equal(nested["report"].predictions[0], array)
 
 
 if __name__ == "__main__":

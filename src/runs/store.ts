@@ -4,6 +4,10 @@ import * as path from 'node:path';
 
 export interface Candidate {
   name: string;
+  route?: [string, ...[string, string | number][]];
+  layout?: string[];
+  /** False when only the weights and source could be saved, so restoring needs the setup cell. */
+  auto?: boolean;
   group: string;
   format: string;
   kind: string;

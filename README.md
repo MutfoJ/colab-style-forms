@@ -60,14 +60,36 @@ Open a saved local notebook in a trusted workspace. Click **Save run** in the Fo
 values are always included. Plots and text outputs are selected by default, even without a kernel.
 
 Run a Python cell first to include live variables. The first time, Jupyter may ask you to allow kernel
-access. The extension inspects named objects in the notebook’s Python session and remembers your choices.
-It suggests supported models and training state. You can also select tables, arrays and numbers. Detection
+access. The extension looks through your variables, and inside your own objects, dictionaries and lists, so a
+network at `study.final["nn"].net` is found too. It remembers your choices. Use the double check beside a nested
+item to select its whole group. It suggests supported models and training state. You can also select tables, arrays and numbers. Detection
 uses types and available state, so check which models you want to keep. A built model may still be untrained.
 
 **Still running?** Click **Save run** once to queue a save. Keep VS Code and the notebook open. When the kernel
 settles, the extension uses your previous choices, with defaults for newly detected variables. Click **Queued**
 to cancel. For unattended saves, grant Jupyter access during a first manual save before stepping away. If a
 cell fails or is interrupted, the extension tries to keep a **Partial run** with whatever is available.
+
+### Reload a model without training again
+
+Each PyTorch model, and each notebook class with a `predict` method, is saved as one zip with its weights **and**
+the code that defines it:
+
+| File in the zip | Use |
+|---|---|
+| `RELOAD.md` | Start here. Reload steps, settings, layers and shapes, written for you or an AI assistant. |
+| `weights.pt`, `arrays.npz` | Weights and scaling arrays with readable names. They contain no code. |
+| `source.py` | The model’s classes with the helpers, constants and imports they use. |
+| `model.pkl`, `load_model.py` | A ready-to-use copy and its small loader. Works in plain Python, without this extension. |
+
+- **In VS Code**, choose **History → Restore** in a fresh kernel. You don’t need to run the notebook’s cells first.
+- **In Python**, extract `load_model.py` and run `from load_model import load; model = load("object-0.zip")`.
+- **After a library upgrade**, if the copy no longer loads, rebuild the model from `source.py` and `weights.pt`.
+
+A model trained on a GPU also loads on a computer without one. If an object can’t be copied whole, for example
+because it holds an open file, you still get its weights and code, and the save shows a warning. The ready-to-use
+copy needs `cloudpickle` in the kernel, which scikit-learn already brings through Joblib. Objects over 1 GB besides
+a network’s own weights are not copied. Keep large datasets out of your model objects.
 
 ### Colab and remote Python kernels
 
@@ -139,9 +161,11 @@ Random generators, data-loader positions, custom callbacks and other application
 
 | Object | Storage and restore |
 |---|---|
-| PyTorch modules, optimizers, schedulers and scalers | `.pt` state dictionaries with `weights_only=True` on load. Recreate compatible objects under the same names first. |
-| Keras models, including supported TensorFlow/Keras models | `.keras` with optimizer state when available. Register custom layers first. Keras history restores as a metrics dictionary. |
-| Fitted scikit-learn estimators and pipelines | `.skops` when installed, otherwise `.joblib`. Use matching library versions. |
+| PyTorch models and notebook classes with `predict` | `.zip` with weights, source and a ready-to-use copy. If a matching model already exists, only its weights are replaced. Plain stacks of linear layers use a `.pt` state dictionary. |
+| PyTorch optimizers, schedulers and scalers | `.pt` state dictionaries with `weights_only=True` on load. Run their setup cell first. |
+| LightGBM, CatBoost and other models with `predict` | `.zip` with a ready-to-use copy. Use matching library versions. |
+| Keras models, including supported TensorFlow/Keras models | `.keras` with optimizer state when available. Models with custom layers also include the layer code. Keras history restores as a metrics dictionary. |
+| Fitted scikit-learn estimators and pipelines | `.skops` when installed, otherwise a `.zip` like the models above. Pipelines with notebook classes include their code. Use matching library versions. |
 | Common XGBoost estimators | Native `.ubj` booster and the estimator class name. |
 | pandas DataFrames | Parquet when an engine is available, otherwise CSV with an index. CSV can change types. |
 | NumPy arrays and numbers | `.npy` without pickle for non-object arrays. Python numbers and booleans use JSON. |
@@ -155,8 +179,9 @@ recorded in snapshot cell metadata. A snapshot can include unexecuted changes an
 
 **Privacy and trust.** Code, parameters, models and outputs may contain secrets or private data. Runs are
 written locally and may sync through your folder provider. The extension creates a local Git ignore rule for runs
-when the folder has no existing rule file. Check what you share. Only restore trusted artifacts. Joblib uses
-pickle and can execute arbitrary code. The extension never runs the saved notebook source on restore.
+when the folder has no existing rule file. Check what you share. Only restore trusted artifacts. Model
+zips and older Joblib files use pickle, so restoring one can run the code inside it. The extension never runs
+the saved notebook cells on restore.
 
 ## The Forms panel
 

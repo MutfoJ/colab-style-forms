@@ -46,18 +46,57 @@ async function ensureId(nb: Notebook): Promise<string> {
 
 function message(e: unknown): string { return e instanceof Error ? e.message : String(e); }
 
+type Choice<T> = vscode.QuickPickItem & { item?: T };
+
 function picks<T extends Candidate>(items: T[], selected: (item: T) => boolean) {
-  const choices: (vscode.QuickPickItem & { item?: T })[] = [];
+  const choices: Choice<T>[] = [];
   for (const group of ['Models', 'Training', 'Tables', 'Arrays', 'Numbers']) {
     const groupItems = items.filter(i => i.group === group);
     if (!groupItems.length) continue;
     choices.push({ label: group, kind: vscode.QuickPickItemKind.Separator });
     for (const item of groupItems) {
+      const root = item.route?.[0];
       choices.push({ label: item.name, description: [item.kind, item.format, item.size ? bytes(item.size) : ''].filter(Boolean).join(' · '),
+        buttons: root ? [{ iconPath: new vscode.ThemeIcon('check-all'), tooltip: 'Select or clear all objects under ' + root }] : undefined,
         item, picked: selected(item) });
     }
   }
   return choices;
+}
+
+function choose<T extends Candidate>(choices: Choice<T>[], title: string, placeHolder: string) {
+  const picker = vscode.window.createQuickPick<Choice<T>>();
+  picker.title = title;
+  picker.placeholder = placeHolder;
+  picker.ignoreFocusOut = true;
+  picker.canSelectMany = true;
+  picker.matchOnDescription = true;
+  picker.items = choices;
+  picker.selectedItems = choices.filter(c => c.picked);
+  return new Promise<readonly Choice<T>[] | undefined>(resolve => {
+    picker.onDidTriggerItemButton(({ item }) => {
+      const root = item.item?.route?.[0];
+      if (!root) return;
+      const group = choices.filter(c => c.item?.route?.[0] === root);
+      const selected = new Set(picker.selectedItems);
+      const clear = group.every(c => selected.has(c));
+      for (const c of group) {
+        if (clear) selected.delete(c);
+        else selected.add(c);
+      }
+      picker.selectedItems = [...selected];
+    });
+    picker.onDidAccept(() => {
+      const selected = new Set(picker.selectedItems);
+      resolve(choices.filter(c => selected.has(c)));
+      picker.hide();
+    });
+    picker.onDidHide(() => {
+      resolve(undefined);
+      picker.dispose();
+    });
+    picker.show();
+  });
 }
 
 function loopFile(id: string): string { return path.join(tmpdir(), 'colab-forms-' + id + '.stop'); }
@@ -230,10 +269,11 @@ export class Runs implements vscode.Disposable {
     const store = new Store(project(nb));
     let kernel: Kernel | undefined;
     let items: Candidate[] = [];
+    let discoveryWarnings: string[] = [];
     let offline = '';
     try {
       kernel = await activeKernel(nb);
-      items = await this.python.scan(kernel);
+      ({ items, warnings: discoveryWarnings } = await this.python.scan(kernel));
     } catch (e) {
       if (auto) throw e;
       offline = message(e);
@@ -246,11 +286,11 @@ export class Runs implements vscode.Disposable {
       const choices = picks(items, i => previous?.[key(i)] ?? suggested(i));
       choices.unshift({ label: 'Notebook', kind: vscode.QuickPickItemKind.Separator },
         { label: 'Plots and text outputs', description: 'PNG, JPEG, text', picked: previous?.outputs ?? true });
-      const picked = queued ? choices.filter(c => c.picked) : await vscode.window.showQuickPick(choices, {
-        title: 'Save run · ' + path.basename(nb.uri.fsPath) + ' · Code and parameters included',
-        canPickMany: true, ignoreFocusOut: true,
-        placeHolder: offline ? 'Snapshot only · ' + offline : 'Select items and press Enter to save in .colab-forms/runs',
-      });
+      const picked = queued ? choices.filter(c => c.picked) : await choose(choices,
+        'Save run · ' + path.basename(nb.uri.fsPath) + ' · Code and parameters included',
+        offline ? 'Snapshot only · ' + offline : discoveryWarnings[0] ?? (items.some(i => i.route)
+          ? 'Use the double check on a nested item to select its whole group. Enter to save.'
+          : 'Select items and press Enter to save in .colab-forms/runs'));
       if (!picked) return;
       includeOutputs = picked.some(p => !p.item);
       const selected = picked.flatMap(p => p.item ? [p.item] : []);
@@ -266,6 +306,7 @@ export class Runs implements vscode.Disposable {
     if (!id) throw new Error('The notebook ID was lost. Save the notebook and try again.');
     if (items.length && kernel?.status !== 'idle') throw new Error('Kernel changed. Wait for execution to finish and try again.');
     const snap = snapshot(nb, this.executed, includeOutputs);
+    snap.warnings.push(...discoveryWarnings);
     if (mode === 'partial') snap.warnings.unshift('Execution failed or stopped. Saved the available state, which may be incomplete.');
     if (mode !== 'manual' && offline) snap.warnings.unshift('Notebook snapshot only. ' + offline);
     const created = new Date();
@@ -322,21 +363,22 @@ export class Runs implements vscode.Disposable {
     this.busy.add(nb);
     try {
       const kernel = await activeKernel(nb);
-      const choices = await vscode.window.showQuickPick(picks(run.items, () => true), {
-        canPickMany: true, title: 'Restore into ' + path.basename(nb.uri.fsPath),
-        placeHolder: run.items.some(i => ['torch', 'optimizer', 'scheduler'].includes(i.format))
-          ? 'PyTorch needs matching objects. Run their setup cells first.' : 'Select objects and press Enter',
-      });
+      const choices = await choose(picks(run.items, () => true), 'Restore into ' + path.basename(nb.uri.fsPath),
+        run.items.some(i => i.auto === false || ['torch', 'optimizer', 'scheduler'].includes(i.format) && !i.layout)
+          ? 'Optimizers and a few models need their setup cell run first.' : 'Select objects and press Enter');
       const items = choices?.flatMap(c => c.item ? [c.item] : []);
       if (!items?.length) return;
       const folder = new Store(project(nb)).folder(run.id);
       const upload = !await this.python.canReadRun(kernel, folder);
       const transfer = upload ? 'Upload ' + bytes(items.reduce((sum, i) => sum + i.size, 0))
         + ' of selected files to the connected Python kernel over Jupyter.\n\n' : '';
-      const warning = items.some(i => i.format === 'joblib') ? 'Joblib uses pickle and can execute arbitrary code. ' : '';
+      const warning = items.some(i => i.format === 'joblib' || i.format === 'model')
+        ? 'Saved models include their Python code, which can run when restored. ' : '';
+      const nested = items.some(i => i.route)
+        ? 'Missing containers become plain namespaces, dictionaries or lists. Run setup first to keep custom methods.\n\n' : '';
       if (!await vscode.window.showWarningMessage('Restore into ' + path.basename(nb.uri.fsPath) + '?', {
-        modal: true, detail: transfer + warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
-          items.map(i => i.name).join(', ') + '\n' + run.title,
+        modal: true, detail: transfer + nested + warning + 'Only load trusted files. Matching variables will be replaced or updated in place.\n\n' +
+          items.slice(0, 12).map(i => i.name).join(', ') + (items.length > 12 ? ' and ' + (items.length - 12) + ' more' : '') + '\n' + run.title,
       }, upload ? 'Upload and Restore' : 'Restore')) return;
       if (nb.isClosed || kernel.status !== 'idle') throw new Error('Kernel unavailable. Please try again.');
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Restoring run…' },

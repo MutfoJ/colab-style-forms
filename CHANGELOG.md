@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2
+
+- Save each model with its weights and the code that defines it, then restore it in a fresh kernel without running
+  the setup cells or training again. Every model zip includes `source.py`, `weights.pt` and a `RELOAD.md` guide for
+  you or an AI assistant.
+- Find models inside your own objects, dictionaries and lists, such as `study.final["nn"].net`. Select a whole group
+  with one button.
+- Save notebook classes with a `predict` method whole, including scaling values. Support LightGBM, CatBoost, native
+  XGBoost boosters, PyTorch tensors and state dictionaries, and Keras models with custom layers.
+- Reload models trained on a GPU on a computer without one.
+- Warn when a model can only be saved as weights and code, or when discovery reaches its limits.
+
 ## 0.4.1
 
 - Interrupt a running cell from its card. The play icon becomes a red **Stop cell** button until execution ends.

@@ -1,14 +1,22 @@
 """Executed in an isolated namespace by the VS Code Jupyter kernel API."""
 
+import ast
 import base64
 import hashlib
 import importlib.util
+import inspect
 import json
 import keyword
+import linecache
 import math
 import re
 import sys
+import sysconfig
 import tempfile
+import types
+import zipfile
+from collections import OrderedDict, defaultdict, deque
+from itertools import islice
 from pathlib import Path
 
 
@@ -17,12 +25,15 @@ def describe(name, value):
     kind = type(value).__name__
     size = None
     # Keras with the Torch backend is also an nn.Module. Preserve its architecture.
-    if any((lib, "Model") in classes for lib in ("keras", "tensorflow", "tf_keras")):
+    if is_weights(value):
+        size = sum(t.numel() * t.element_size() for t in value.values())
+        group, fmt, kind = "Models", "weights", "PyTorch state dictionary"
+    elif is_keras(value):
         if not value.built:
             return
-        group, fmt = "Models", "keras"
+        group, fmt = "Models", "model" if keras_custom(value) else "keras"
     elif ("torch", "Module") in classes:
-        group, fmt = "Models", "torch"
+        group, fmt = "Models", "torch" if torch_layout(value) else "model"
         params = list(value.parameters())
         if not params and not list(value.buffers()):
             return
@@ -30,12 +41,18 @@ def describe(name, value):
             size = sum(t.numel() * t.element_size() for t in params)
         except (ValueError, RuntimeError):
             return  # Uninitialized lazy module
+    elif ("torch", "Tensor") in classes:
+        group, fmt = "Arrays", "tensor"
+        size = value.numel() * value.element_size()
+        kind += " " + " × ".join(map(str, value.shape))
     elif ("torch", "Optimizer") in classes:
         group, fmt = "Training", "optimizer"
     elif any(("torch", cls) in classes for cls in ("LRScheduler", "_LRScheduler", "GradScaler")):
         group, fmt = "Training", "scheduler"
     elif any((lib, "History") in classes for lib in ("keras", "tensorflow", "tf_keras")):
         group, fmt = "Training", "history"
+    elif ("xgboost", "Booster") in classes:
+        group, fmt = "Models", "booster"
     elif ("xgboost", "XGBModel") in classes and hasattr(value, "_Booster") and kind in (
             "XGBClassifier", "XGBRegressor", "XGBRanker", "XGBRFClassifier", "XGBRFRegressor"):
         group, fmt = "Models", "xgboost"
@@ -43,7 +60,7 @@ def describe(name, value):
         from sklearn.utils.validation import check_is_fitted
         check_is_fitted(value)
         group = "Models"
-        fmt = "skops" if importlib.util.find_spec("skops") else "joblib"
+        fmt = "skops" if importlib.util.find_spec("skops") and not is_local(type(value)) else "model"
     elif ("pandas", "DataFrame") in classes:
         group, fmt = "Tables", "parquet" if any(importlib.util.find_spec(p) for p in ("pyarrow", "fastparquet")) else "csv"
         kind += " " + " × ".join(map(str, value.shape))
@@ -51,41 +68,255 @@ def describe(name, value):
         group, fmt, size = "Arrays", "npy", int(value.nbytes)
         kind += " " + " × ".join(map(str, value.shape))
     elif type(value) in (int, float, bool) and (type(value) is not float or math.isfinite(value)):
-        group = "Training" if name in ("next_epoch", "global_step", "epoch", "step", "best_loss") else "Numbers"
+        group = "Training" if name in COUNTERS else "Numbers"
         fmt = "json"
         kind += " · " + str(value)[:40]
+    elif is_predictor(value):
+        group, fmt = "Models", "model"
     else:
         return
     return dict(name=name, group=group, format=fmt, kind=kind, size=size)
 
 
-def scan(namespace):
-    seen = set()
-    for name, value in list(namespace.items()):
-        if not valid_name(name) or name in ("In", "Out") or id(value) in seen:
-            continue
-        try:
-            item = describe(name, value)
-            if item:
-                yield item
-                if item["format"] != "json":
-                    seen.add(id(value))
-        except Exception:
-            # Unsupported estimators and partially initialized models are common.
-            continue
+def is_local(cls):
+    """Defined in the notebook or in a project file, so a fresh kernel won't know it."""
+    if cls.__module__ == "__main__":
+        return True
+    file = getattr(sys.modules.get(cls.__module__), "__file__", None)
+    if not file or "site-packages" in file or "dist-packages" in file:
+        return False
+    return not Path(file).is_relative_to(sysconfig.get_paths()["stdlib"])
+
+
+def is_predictor(value):
+    """Wrappers and other libraries' models. Look at the class only, never at properties."""
+    cls = type(value)
+    if isinstance(value, type) or cls.__module__.split(".")[0] in ("builtins", "torch", "scipy", "numpy"):
+        return False
+    if not any(callable(vars(base).get(name)) for base in cls.__mro__
+               for name in ("predict", "predict_proba", "forward", "decision_function")):
+        return False
+    fitted = getattr(cls, "is_fitted", None)  # CatBoost
+    return is_local(cls) or not callable(fitted) or bool(fitted(value))
+
+
+def is_keras(value):
+    return any(c.__name__ == "Model" and c.__module__.split(".")[0] in ("keras", "tensorflow", "tf_keras")
+               for c in type(value).__mro__)
+
+
+def keras_custom(model):
+    layers = model._flatten_layers() if hasattr(model, "_flatten_layers") else model.layers
+    return {type(x).__name__: type(x) for x in (model, *layers) if is_local(type(x))}
 
 
 def valid_name(name):
-    return (isinstance(name, str) and name.isidentifier() and not name.startswith("_")
+    return (type(name) is str and name.isidentifier() and not name.startswith("_")
             and not keyword.iskeyword(name) and len(name) <= 128)
 
 
+DEPTH, WIDTH, VISITS, LIMIT = 8, 256, 8192, 600
+MAPPINGS = (dict, OrderedDict, defaultdict)
+COUNTERS = {"next_epoch", "global_step", "epoch", "step", "best_loss"}
+STATS = {"mean", "sd", "std", "lower", "upper", "scale", "unit_mean", "unit_sd", "covariates"}
+
+
+def is_weights(value):
+    if type(value) not in (dict, OrderedDict) or not value or len(value) > VISITS:
+        return False
+    torch = sys.modules.get("torch")
+    return (torch is not None and all(type(k) is str and type(t) is torch.Tensor for k, t in value.items())
+            and any(k.split(".")[-1] in ("weight", "bias", "running_mean", "running_var") for k in value))
+
+
+def is_module(value):
+    torch = sys.modules.get("torch")
+    return torch is not None and isinstance(value, torch.nn.Module) and not is_keras(value)
+
+
+def fields(value):
+    """Only plain instance storage. Don't call properties, iterators or __getattr__."""
+    cls = type(value)
+    if isinstance(value, (type, types.ModuleType, types.FunctionType, types.MethodType,
+                          types.BuiltinFunctionType, types.GeneratorType)):
+        return
+    if cls is types.SimpleNamespace:
+        return vars(value)
+    if cls.__module__.split(".")[0] in {
+        "builtins", "numpy", "pandas", "sklearn", "torch", "keras", "tensorflow",
+        "xgboost", "IPython", "ipykernel", "matplotlib", "plotly", "scipy", "traitlets",
+    }:
+        return
+    for base in cls.__mro__:
+        descriptor = vars(base).get("__dict__")
+        if descriptor is not None:
+            if isinstance(descriptor, types.GetSetDescriptorType):
+                data = descriptor.__get__(value, cls)
+                if type(data) is dict:
+                    return data
+            return
+
+
+def valid_key(key):
+    return ((type(key) is int and abs(key) < 2**53) or
+            (type(key) is str and 0 < len(key) <= 128 and key.isprintable()
+             and not key.startswith("_") and "$(" not in key))
+
+
+def label(route):
+    root = route[0]
+    if not valid_name(root) or root in ("In", "Out") or len(route) > DEPTH + 1:
+        raise ValueError("Invalid variable name")
+    name = root
+    for step, key in route[1:]:
+        if step == "attr" and valid_name(key):
+            name += "." + key
+        elif ((step == "key" and valid_key(key)) or
+              (step == "index" and type(key) is int and 0 <= key < WIDTH)):
+            name += "[" + json.dumps(key, ensure_ascii=False) + "]"
+        else:
+            raise ValueError("Invalid nested path")
+    return name
+
+
+def children(value, truncated):
+    if type(value) in MAPPINGS:
+        data, mode = value, "key"
+    elif type(value) in (tuple, list):
+        data, mode = value, "index"
+    else:
+        data, mode = fields(value), "attr"
+    if not data:
+        return
+    if len(data) > WIDTH:
+        truncated.add("wide containers")
+    pairs = enumerate(data) if mode == "index" else data.items()
+    for key, child in islice(pairs, WIDTH):
+        if mode == "attr" and not valid_name(key):
+            continue
+        if mode == "key" and not valid_key(key):
+            continue
+        if type(child) in (str, bytes, type(None)) or (
+                type(child) in (int, float, bool) and key not in COUNTERS):
+            continue
+        yield [mode, key], child
+
+
+def scan(namespace, warnings=None):
+    """Breadth first so aliases prefer a short path. Bound both queued work and results."""
+    seen, truncated, found = set(), set(), []
+    queue = deque()
+    for name, value in islice(namespace.items(), VISITS):
+        if valid_name(name) and name not in ("In", "Out", "get_ipython", "exit", "quit", "open"):
+            queue.append(([name], value, False))
+    if len(namespace) > VISITS:
+        truncated.add("many variables")
+    visits = 0
+    while queue:
+        route, value, inside = queue.popleft()
+        visits += 1
+        if id(value) in seen:
+            continue
+        if type(value) not in (int, float, bool):
+            seen.add(id(value))
+        name = label(route)
+        try:
+            item = describe(name, value)
+            # A wrapper is saved whole. Its parts are also listed, but not the wrappers within it.
+            wrapper = bool(item) and item["format"] == "model" and is_local(type(value)) and fields(value) is not None
+            if wrapper and inside and is_predictor(value) and not is_module(value):
+                item = None
+            if item:
+                if len(route) > 1:
+                    item["route"] = route
+                    if item["format"] == "json":
+                        item["group"] = "Training"
+                found.append(item)
+                if len(found) >= LIMIT:
+                    truncated.add("many objects")
+                    break
+                if not wrapper or is_module(value):
+                    continue
+            for step, child in children(value, truncated):
+                if len(route) > DEPTH or visits + len(queue) >= VISITS:
+                    truncated.add("deep or large containers")
+                    break
+                queue.append((route + [step], child, inside or wrapper))
+        except Exception:
+            # A broken estimator must not hide the rest of the session.
+            if warnings is not None and len(warnings) < 5 and any(
+                    c.__name__ in ("Module", "Model", "Optimizer", "Booster") for c in type(value).__mro__):
+                warnings.append("Could not inspect " + name)
+    if truncated and warnings is not None:
+        warnings.append("Discovery limited by " + ", ".join(sorted(truncated)) +
+                        ". Assign missing objects to public notebook variables and save again.")
+    # Include small preprocessing vectors alongside a model in the same wrapper.
+    parents = set()
+    for item in found:
+        if item["group"] == "Models" and "route" in item:
+            route = item["route"]
+            parents.update(label(route[:n]) for n in range(1, len(route)))
+    for item in found:
+        route = item.get("route")
+        if (route and item["group"] == "Arrays" and route[-1][1] in STATS
+                and item["size"] <= 1024**2 and label(route[:-1]) in parents):
+            item["group"] = "Training"
+        yield item
+
+
+def location(namespace, route, create=False):
+    """Walk structured steps, never Python expressions. Stage missing parents until success."""
+    parent, key = namespace, route[0]
+    attach = None
+    for step, child in route[1:]:
+        current = lookup(parent, key)
+        if current is None and create:
+            current = {"attr": types.SimpleNamespace, "key": dict, "index": list}[step]()
+            if attach is None:
+                attach = (parent, key, current)
+            else:
+                assign(parent, key, current)
+        if step == "attr":
+            parent = fields(current)
+            if parent is None or any(isinstance(vars(base).get(child), property) for base in type(current).__mro__):
+                raise ValueError("Expected a writable instance field")
+        elif step == "key" and type(current) in MAPPINGS:
+            parent = current
+        elif step == "index" and type(current) in (list, tuple):
+            parent = current
+        else:
+            raise ValueError("Container changed or missing. Check the setup cell")
+        key = child
+    return parent, key, attach
+
+
+def lookup(parent, key):
+    if type(parent) in (list, tuple):
+        return parent[key] if key < len(parent) else None
+    return parent.get(key)
+
+
+def assign(parent, key, value):
+    if type(parent) is tuple:
+        if parent[key] is not value:
+            raise ValueError("Cannot replace a tuple element. Restore into a fresh namespace")
+        return
+    if type(parent) is list and key >= len(parent):
+        parent.extend([None] * (key + 1 - len(parent)))
+    parent[key] = value
+
+
 suffixes = dict(torch="pt", optimizer="pt", scheduler="pt", keras="keras", xgboost="ubj",
-                skops="skops", joblib="joblib", parquet="parquet", csv="csv",
+                tensor="pt", weights="pt", booster="ubj",
+                model="zip", skops="skops", joblib="joblib", parquet="parquet", csv="csv",
                 npy="npy", json="json", history="json")
 
 # Plain instructions for clients reading manifest.json. The extension never executes them.
 loaders = {
+    "model": "Unzip it. RELOAD.md explains how to reload the model, source.py has its code and weights.pt its weights.",
+    "weights": "Load with torch.load(path, map_location='cpu', weights_only=True), then call model.load_state_dict(weights).",
+    "tensor": "torch.load(path, map_location='cpu', weights_only=True)",
+    "booster": "Create an xgboost.Booster and call load_model(path).",
     "torch": "Create the same model, then load_state_dict(torch.load(path, map_location='cpu', weights_only=True)).",
     "optimizer": "Create the optimizer on the same parameters, then load its PyTorch state dict.",
     "scheduler": "Create the matching scheduler or scaler, then load its PyTorch state dict.",
@@ -101,11 +332,425 @@ loaders = {
 }
 
 
+def torch_layout(value):
+    """Only reconstruct exact, parameter-compatible built-ins, never user classes."""
+    import torch.nn as nn
+    if type(value) is nn.Linear:
+        return ["Linear"]
+    if type(value) is not nn.Sequential or len(value) > 128:
+        return
+    layers = []
+    for i, (name, layer) in enumerate(value._modules.items()):
+        if name != str(i) or type(layer) not in (nn.Linear, nn.ReLU, nn.Sigmoid, nn.Tanh, nn.Identity):
+            return
+        layers.append(type(layer).__name__)
+    return layers
+
+
+def build_torch(item, state):
+    from torch import nn
+    layout = item.get("layout")
+    if not layout or len(layout) > 128 or item["kind"] not in ("Linear", "Sequential"):
+        return
+    single = item["kind"] == "Linear"
+    if single and layout != ["Linear"]:
+        return
+    layers = []
+    for i, kind in enumerate(layout):
+        prefix = "" if single else str(i) + "."
+        if kind == "Linear":
+            weight = state[prefix + "weight"]
+            out_features, in_features = weight.shape
+            # Use the saved storage without initializing a second copy or advancing the RNG.
+            layer = nn.Linear(in_features, out_features, prefix + "bias" in state, device="meta", dtype=weight.dtype)
+        else:
+            layer = {"ReLU": nn.ReLU, "Sigmoid": nn.Sigmoid, "Tanh": nn.Tanh, "Identity": nn.Identity}[kind]()
+        layers.append(layer)
+    target = layers[0] if single else nn.Sequential(*layers)
+    target.load_state_dict(state, assign=True)
+    return target.eval()
+
+
+# Also saved inside every model zip as load_model.py, so a model can be reloaded without this extension.
+LOADER = '''"""Reload a model saved by Colab-Style Forms.
+
+    from load_model import load
+    model = load("object-0.zip")
+
+Only open files you trust: model.pkl contains code.
+"""
+import io
+import pickle
+import zipfile
+
+
+def load(path):
+    with zipfile.ZipFile(path) as archive:
+        names, tensors, cache = archive.namelist(), {}, {}
+        for name in ("weights.pt", "extra.pt"):
+            if name in names:
+                import torch
+                tensors.update(torch.load(io.BytesIO(archive.read(name)), map_location="cpu", weights_only=True))
+
+        def usable(device):
+            import torch
+            kind = device.split(":")[0]
+            if kind == "cuda" and not torch.cuda.is_available() or kind == "mps" and not torch.backends.mps.is_available():
+                return "cpu"
+            return device
+
+        class Reader(pickle.Unpickler):
+            def persistent_load(self, key):
+                import torch
+                if key[0] == "device":
+                    return torch.device(usable(key[1]))
+                _, name, device, grad, parameter = key
+                if name not in cache:
+                    tensor = tensors[name].to(usable(device))
+                    cache[name] = torch.nn.Parameter(tensor, grad) if parameter else tensor.requires_grad_(grad)
+                return cache[name]
+
+        with archive.open("model.pkl") as stream:
+            model = Reader(stream).load()
+        if "model.keras" in names:
+            import tempfile
+            import keras
+            with tempfile.TemporaryDirectory() as folder:
+                return keras.models.load_model(archive.extract("model.keras", folder), custom_objects=model)
+    return model
+'''
+exec(LOADER, globals())
+
+CODE_LIMIT = 1024**3
+
+
+def local_source(obj):
+    """Source of a notebook or project function or class. inspect can't read classes typed in a notebook."""
+    try:
+        if not isinstance(obj, type):
+            return inspect.getsource(obj)
+        lines = []
+        for member in vars(obj).values():
+            member = getattr(member, "__func__", getattr(member, "fget", member))
+            code = getattr(member, "__code__", None)
+            if code:
+                lines = linecache.getlines(code.co_filename)
+                for start in range(min(code.co_firstlineno, len(lines)) - 1, -1, -1):
+                    if re.match(r"\s*class\s+" + obj.__name__ + r"\b", lines[start]):
+                        block = inspect.getblock(lines[start:])
+                        while start and lines[start - 1].lstrip().startswith("@"):
+                            start -= 1
+                            block.insert(0, lines[start])
+                        return "".join(block)
+        return inspect.getsource(obj)
+    except (OSError, TypeError, SyntaxError, IndentationError):
+        return
+
+
+def collect_source(roots):
+    """Follow the names used by the model's code to its helpers, constants and imports."""
+    imports, constants, blocks, missing, seen = {}, {}, [], set(), set()
+
+    def visit(obj):
+        # Methods come with their class. Classes built inside a function still need their own copy.
+        outer = obj.__qualname__.split(".")[:-1]
+        if id(obj) in seen or not is_local(obj) or obj.__name__ == "<lambda>" or (outer and outer[-1] != "<locals>"):
+            return
+        seen.add(id(obj))
+        text = local_source(obj)
+        if not text:
+            missing.add(obj.__name__)
+            return
+        text = inspect.cleandoc("\n" + text) if text[:1].isspace() else text
+        scope = getattr(obj, "__globals__", None) or vars(sys.modules.get(obj.__module__, types))
+        try:
+            names = {n.id: None for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Name) and n.id != "_"}
+        except SyntaxError:
+            names = {}
+        for name in names:
+            if name not in scope:
+                continue
+            value = scope[name]
+            if isinstance(value, types.ModuleType):
+                imports[name] = f"import {value.__name__}" + ("" if value.__name__ == name else f" as {name}")
+            elif isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType)) or (
+                    callable(value) and hasattr(value, "__qualname__")):
+                module = getattr(value, "__module__", None)
+                if isinstance(value, (type, types.FunctionType)) and is_local(value):
+                    visit(value)
+                elif module and "." not in value.__qualname__ and module != "builtins":
+                    real = value.__name__
+                    imports[name] = f"from {module} import {real}" + ("" if real == name else f" as {name}")
+            else:
+                try:
+                    text_value = repr(value)
+                    if len(text_value) > 4000 or ast.literal_eval(text_value) != value:
+                        raise ValueError
+                    constants[name] = f"{name} = {text_value}"
+                except Exception:
+                    missing.add(name)
+        blocks.append(text.rstrip() + "\n")
+
+    for root in roots:
+        visit(root)
+    if not blocks:
+        return "", missing
+    note = ["# Defined elsewhere, see source.ipynb in the run folder: " + ", ".join(sorted(missing)) + "\n"] if missing else []
+    head = sorted(imports.values()) + [""] + list(constants.values()) + note
+    return "\n".join(head).strip() + "\n\n\n" + "\n\n".join(blocks), missing
+
+
+def parts(value):
+    """Readable names for the tensors and arrays held by a model or its wrapper."""
+    torch, numpy = sys.modules.get("torch"), sys.modules.get("numpy")
+    tensors, arrays, classes, seen, facts = {}, {}, [], set(), dict(settings={}, layers={})
+    queue = deque([("", value)])
+    while queue and len(seen) < VISITS:
+        name, obj = queue.popleft()
+        if id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        prefix = name + "." if name else ""
+        if is_local(type(obj)):
+            classes.append(type(obj))
+            for key, setting in (fields(obj) or {}).items():
+                if (not key.startswith("_") and type(setting) in (int, float, bool, str, tuple, list, dict)
+                        and len(facts["settings"]) < 200 and len(repr(setting)) < 400):
+                    facts["settings"][prefix + key] = setting
+        if is_module(obj):
+            if len(facts["layers"]) < 20:
+                facts["layers"][name] = repr(obj)[:20000]
+            for source in (obj.named_parameters, obj.named_buffers):
+                for key, tensor in source(remove_duplicate=False):
+                    tensors[prefix + key] = tensor
+            classes.extend(type(m) for m in obj.modules())
+        elif torch is not None and isinstance(obj, torch.Tensor):
+            tensors[name or "tensor"] = obj
+        elif numpy is not None and type(obj) is numpy.ndarray:
+            if not obj.dtype.hasobject and obj.nbytes <= 64 * 1024**2:
+                arrays[name or "array"] = obj
+        elif name.count(".") < DEPTH:
+            data = enumerate(obj) if type(obj) in (list, tuple) else (
+                obj if type(obj) in MAPPINGS else fields(obj) or {}).items()
+            queue.extend((prefix + str(key), child) for key, child in islice(data, WIDTH))
+    return tensors, arrays, classes, facts
+
+
+def freeze(value, names, sources, stream):
+    """Pickle the object with its notebook code. Tensors go to a separate, code-free file."""
+    try:
+        import cloudpickle
+    except ImportError:
+        try:
+            from joblib.externals import cloudpickle
+        except ImportError:
+            raise ValueError("run %pip install cloudpickle and save again") from None
+    torch, tensors, keep = sys.modules.get("torch"), {}, []
+    used = set(names.values())
+    total = 0
+
+    def grow(n):
+        nonlocal total
+        total += n
+        if total > CODE_LIMIT:
+            raise ValueError("the object holds more than 1 GB, perhaps its training data")
+
+    class Limited:
+        def write(self, data):
+            grow(memoryview(data).nbytes)
+            return stream.write(data)
+
+    class Writer(cloudpickle.Pickler):
+        def persistent_id(self, obj):
+            if torch is None:
+                return
+            if type(obj) is torch.device:
+                return "device", str(obj)
+            if (type(obj) not in (torch.Tensor, torch.nn.Parameter) or obj.layout is not torch.strided
+                    or obj.is_quantized or obj.device.type == "meta"):
+                return
+            name = names.get(id(obj))
+            if name is None:
+                name = next(f"tensor.{i}" for i in range(len(used), 10**9) if f"tensor.{i}" not in used)
+                names[id(obj)] = name
+                used.add(name)
+                keep.append(obj)
+            if name not in tensors:
+                tensors[name] = portable(obj)
+                grow(0 if type(obj) is torch.nn.Parameter else obj.numel() * obj.element_size())
+            return "tensor", name, str(obj.device), bool(obj.requires_grad and obj.is_leaf), type(obj) is torch.nn.Parameter
+
+        def reducer_override(self, obj):
+            result = super().reducer_override(obj)
+            if result is not NotImplemented and isinstance(obj, (type, types.FunctionType)):
+                sources.append(obj)
+            return result
+
+    registered = []
+    for name, module in list(sys.modules.items()):
+        # Include code from the user's own .py files, which a new machine won't have.
+        if (name != "__main__" and isinstance(module, types.ModuleType) and getattr(module, "__file__", None)
+                and is_local(types.SimpleNamespace(__module__=name))
+                and name not in cloudpickle.list_registry_pickle_by_value()):
+            cloudpickle.register_pickle_by_value(module)
+            registered.append(module)
+    try:
+        Writer(Limited()).dump(value)
+    finally:
+        for module in registered:
+            cloudpickle.unregister_pickle_by_value(module)
+    return tensors
+
+
+def portable(tensor):
+    """A CPU copy. Cloning keeps a small slice from dragging its whole storage into the file."""
+    tensor = tensor.detach().cpu()
+    whole = tensor.untyped_storage().nbytes() == tensor.numel() * tensor.element_size()
+    return tensor if whole else tensor.clone()
+
+
+def save_bundle(item, value, path):
+    """One zip with weights, source, reload notes and, when possible, a ready-to-load copy."""
+    module, keras = is_module(value), is_keras(value)
+    if keras:
+        payload = keras_custom(value)
+        tensors, arrays, classes, state = {}, {}, list(payload.values()), {}
+        facts = dict(settings={}, layers={})
+    else:
+        payload = value
+        tensors, arrays, classes, facts = parts(value)
+        state = value.state_dict() if module else tensors
+        state = {k: portable(v) if hasattr(v, "detach") else v for k, v in state.items()}
+    names = {}
+    for name, tensor in tensors.items():
+        names.setdefault(id(tensor), name)
+    native = path.with_suffix(".keras")
+    captured, frozen, note = [], {}, None
+    copy = path.with_suffix(".tmp")
+    try:
+        if keras:
+            value.save(str(native))
+        try:
+            with copy.open("wb") as stream:
+                frozen = freeze(payload, names, captured, stream)
+        except Exception as exc:
+            if not state and not arrays and not keras:
+                raise
+            note = f"weights and code saved, but reloading needs your code first ({str(exc)[:160]})"
+        source, missing = collect_source([*dict.fromkeys([*classes, *captured])])
+        if not source and "_forms_source" in vars(type(value)):
+            source = type(value)._forms_source  # Saved again after a restore
+        weights = state
+        extra = {k: v for k, v in frozen.items() if k not in weights}
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:
+            def add(name, write):
+                with archive.open(name, "w", force_zip64=True) as stream:
+                    write(stream)
+            if weights:
+                add("weights.pt", lambda f: sys.modules["torch"].save(weights, f))
+            if extra:
+                add("extra.pt", lambda f: sys.modules["torch"].save(extra, f))
+            if arrays:
+                add("arrays.npz", lambda f: sys.modules["numpy"].savez(f, **arrays))
+            if keras:
+                archive.write(native, "model.keras")
+            if source:
+                archive.writestr("source.py", source, zipfile.ZIP_DEFLATED)
+            if note is None:
+                archive.write(copy, "model.pkl", zipfile.ZIP_DEFLATED, 1)
+                archive.writestr("load_model.py", LOADER, zipfile.ZIP_DEFLATED)
+            archive.writestr("RELOAD.md", reload_notes(path.name, item, value, weights, arrays, facts, source, note),
+                             zipfile.ZIP_DEFLATED)
+    finally:
+        copy.unlink(missing_ok=True)
+        native.unlink(missing_ok=True)
+    item["auto"] = note is None
+    return note
+
+
+def reload_notes(file, item, value, weights, arrays, facts, source, note):
+    cls, module, settings = type(value).__name__, is_module(value), facts["settings"]
+    versions = [f"{m} {sys.modules[m].__version__}" for m in ("torch", "numpy", "sklearn", "xgboost", "lightgbm", "catboost", "keras")
+                if hasattr(sys.modules.get(m), "__version__")]
+    lines = [f"# {item['name']} ({cls})", "", "Saved by Colab-Style Forms with Python " +
+             ", ".join([sys.version.split()[0], *versions]) + ".", ""]
+    if note is None:
+        lines += ["## Quick reload", "", "Unzip `load_model.py`, then run this. Only do it for files you trust, since `model.pkl` contains code.",
+                  "", "```python", "from load_model import load", f"model = load('{file}')", "```", ""]
+    lines += ["## Rebuild it from code and weights", "", "This keeps working if a library upgrade breaks the quick reload.", ""]
+    if source:
+        lines.append("- `source.py`: the model's classes, helpers, constants and imports.")
+    if weights:
+        lines.append("- `weights.pt`: " + ("the state dictionary." if module else "every tensor, named by its attribute path."))
+    if is_keras(value):
+        lines.append("- `model.keras`: the native Keras file. Pass the classes in `source.py` as `custom_objects`.")
+    if arrays:
+        lines.append("- `arrays.npz`: NumPy arrays such as scaling values, named by their attribute path.")
+    lines.append(f"- `source.ipynb`, next to `{file}`: the whole notebook, including how the model was created and trained.")
+    if module:
+        lines += ["", "```python", "import torch", *(["from source import " + cls] if source and is_local(type(value)) else []),
+                  f"model = {cls}(...)  # same arguments as in the notebook, see the settings and layers below",
+                  "model.load_state_dict(torch.load('weights.pt', map_location='cpu', weights_only=True))", "model.eval()", "```"]
+    if settings:
+        lines += ["", "## Settings", "", *(f"- `{k}` = `{v!r}`" for k, v in settings.items())]
+    shapes = [f"- `{k}`: {' × '.join(map(str, v.shape)) or 'scalar'}" for k, v in {**weights, **arrays}.items() if hasattr(v, "shape")]
+    if facts["layers"]:
+        lines += ["", "## Layers"]
+        for name, text in facts["layers"].items():
+            lines += ["", *([f"`{name}`", ""] if name else []), "```", text, "```"]
+    if shapes:
+        lines += ["", "## Shapes", "", *shapes[:500]]
+    return "\n".join(lines) + "\n"
+
+
+def restore_bundle(item, path, target):
+    if is_module(target) and type(target).__name__ == item["kind"]:
+        import io
+        import torch
+        with zipfile.ZipFile(path) as archive:
+            state = torch.load(io.BytesIO(archive.read("weights.pt")), map_location="cpu", weights_only=True)
+        if same_shapes(state, target.state_dict()):
+            target.load_state_dict(state)  # The object exists, so no saved code has to run.
+            return target
+        if not item.get("auto"):
+            raise ValueError("The model architecture differs from this checkpoint")
+    if not item.get("auto"):
+        raise ValueError(f"Run the setup cell that creates {item['name']} ({item['kind']}) first, or follow RELOAD.md in {item['file']}")
+    try:
+        restored = load(path)
+        if is_local(type(restored)):
+            with zipfile.ZipFile(path) as archive:
+                if "source.py" in archive.namelist():
+                    type(restored)._forms_source = archive.read("source.py").decode()
+        return restored
+    except Exception as exc:
+        raise ValueError(f"{type(exc).__name__} {str(exc)[:120]}. Rebuild it with RELOAD.md in {item['file']}") from exc
+
+
+def same_shapes(state, current):
+    return state.keys() == current.keys() and all(
+        getattr(v, "shape", None) == getattr(current[k], "shape", None) for k, v in state.items())
+
+
 def save(item, value, path):
     fmt = item["format"]
+    if fmt == "model":
+        return save_bundle(item, value, path)
     if fmt in ("torch", "optimizer", "scheduler"):
         import torch
         torch.save(value.state_dict(), path)
+        if fmt == "torch":
+            layout = torch_layout(value)
+            if layout:
+                item["layout"] = layout
+    elif fmt == "weights":
+        import torch
+        torch.save(value, path)
+    elif fmt == "tensor":
+        import torch
+        torch.save(value.detach().cpu().clone(), path)
+    elif fmt == "booster":
+        value.save_model(str(path))
     elif fmt == "keras":
         value.save(str(path))
     elif fmt == "xgboost":
@@ -113,6 +758,11 @@ def save(item, value, path):
     elif fmt == "skops":
         import skops.io
         skops.io.dump(value, path)
+        if skops.io.get_untrusted_types(file=path):
+            # skops would refuse to load these, for example notebook code inside a Pipeline.
+            path.unlink()
+            item["format"] = "model"
+            return save_bundle(item, value, path.with_suffix(".zip"))
     elif fmt == "joblib":
         import joblib
         joblib.dump(value, path, compress=3)
@@ -129,23 +779,43 @@ def save(item, value, path):
         path.write_text(json.dumps(value, allow_nan=False), encoding="utf-8")
 
 
-def restore(item, path, namespace):
+def restore(item, path, target):
     fmt, name = item["format"], item["name"]
+    if fmt == "model":
+        return restore_bundle(item, path, target)
     if fmt in ("torch", "optimizer", "scheduler"):
         import torch
-        target = namespace.get(name)
+        if target is None and fmt == "torch" and item.get("layout"):
+            built = build_torch(item, torch.load(path, map_location="cpu", weights_only=True))
+            if built is not None:
+                return built
         if target is None or type(target).__name__ != item["kind"]:
             raise ValueError(f"Run the setup cell that creates {name} ({item['kind']}) first")
         state = torch.load(path, map_location="cpu", weights_only=True)
         if fmt == "torch":
-            current = target.state_dict()
-            if state.keys() != current.keys() or any(
-                getattr(v, "shape", None) != getattr(current[k], "shape", None)
-                for k, v in state.items()
-            ):
+            if item.get("layout") and torch_layout(target) != item["layout"]:
+                raise ValueError("The model architecture differs from this checkpoint")
+            if not same_shapes(state, target.state_dict()):
                 raise ValueError("The model architecture differs from this checkpoint")
         target.load_state_dict(state)
         return target
+    if fmt == "weights":
+        import torch
+        weights = torch.load(path, map_location="cpu", weights_only=True)
+        if not is_weights(weights):
+            raise ValueError("Invalid state dictionary")
+        return weights
+    if fmt == "tensor":
+        import torch
+        result = torch.load(path, map_location="cpu", weights_only=True)
+        if not isinstance(result, torch.Tensor):
+            raise ValueError("Expected tensor")
+        return result
+    if fmt == "booster":
+        import xgboost as xgb
+        result = xgb.Booster()
+        result.load_model(str(path))
+        return result
     if fmt == "keras":
         try:
             import keras
@@ -231,7 +901,8 @@ def transfer(request, namespace):
 def run(request, namespace):
     action = request["action"]
     if action == "scan":
-        return list(scan(namespace))
+        warnings = []
+        return dict(items=list(scan(namespace, warnings)), warnings=warnings)
     if "session" in request:
         return transfer(request, namespace)
     folder = Path(request["folder"])
@@ -248,28 +919,39 @@ def run(request, namespace):
 def objects(request, namespace, folder):
     action = request["action"]
     result = dict(items=[], warnings=[], versions={"python": sys.version.split()[0]})
-    for module in ("torch", "sklearn", "numpy", "pandas", "keras", "tensorflow", "xgboost", "skops"):
+    for module in ("torch", "sklearn", "numpy", "pandas", "keras", "tensorflow", "xgboost", "skops",
+                   "lightgbm", "catboost", "cloudpickle"):
         if module in sys.modules:
             result["versions"][module] = str(getattr(sys.modules[module], "__version__", "?"))
     for i, item in enumerate(request["items"]):
         name, fmt = item["name"], item["format"]
         try:
-            if not valid_name(name):
-                raise ValueError("Invalid variable name")
+            route = item.get("route", [name])
+            if not isinstance(route, list) or not route or label(route) != name:
+                raise ValueError("Invalid variable path")
+            parent, key, attach = location(namespace, route, action == "restore")
+            value = lookup(parent, key)
             if action == "save":
-                value = namespace[name]
                 updated = describe(name, value)
-                if not updated or updated["format"] != fmt:
+                if not updated or updated["format"] != fmt or updated["kind"] != item["kind"]:
                     raise ValueError("Variable changed. Choose it again.")
+                if len(route) > 1:
+                    updated.update(route=route, group=item["group"])
                 file = f"object-{i}.{suffixes[fmt]}"
                 path = folder / file
-                save(updated, value, path)
-                saved = dict(updated, file=file, load=loaders[fmt], size=path.stat().st_size)
+                note = save(updated, value, path)
+                fmt = updated["format"]
+                path = folder / f"object-{i}.{suffixes[fmt]}"
+                saved = dict(updated, file=path.name, load=loaders[fmt], size=path.stat().st_size)
+                if note:
+                    result["warnings"].append(name + " · " + note)
+                if "layout" in saved:
+                    saved["load"] += " Built-in layers in order: " + ", ".join(saved["layout"]) + "."
                 if "session" in request:
                     saved["sha256"] = digest(path)
                 result["items"].append(saved)
             elif action == "restore":
-                if item["group"] == "Training" and result["warnings"]:
+                if item["group"] == "Training" and fmt in ("optimizer", "scheduler", "json") and result["warnings"]:
                     raise ValueError("Skipped training state after an earlier restore error")
                 file = item["file"]
                 if not re.fullmatch(r"object-\d+\." + suffixes[fmt], file):
@@ -279,7 +961,10 @@ def objects(request, namespace, folder):
                     raise ValueError("File missing or changed")
                 if ("session" in request or "sha256" in item) and digest(path) != item.get("sha256"):
                     raise ValueError("File checksum mismatch")
-                namespace[name] = restore(item, path, namespace)
+                restored = restore(item, path, value)
+                assign(parent, key, restored)
+                if attach:
+                    assign(*attach)
                 result["items"].append(item)
         except Exception as exc:
             result["warnings"].append(f"{name} · {type(exc).__name__} {str(exc)[:240]}")

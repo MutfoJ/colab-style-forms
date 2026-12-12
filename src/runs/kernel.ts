@@ -24,7 +24,7 @@ export class Python {
   private source?: string;
   constructor(private readonly extension: vscode.Uri) {}
 
-  async scan(kernel: Kernel): Promise<Candidate[]> {
+  async scan(kernel: Kernel): Promise<{ items: Candidate[]; warnings: string[] }> {
     return this.invoke(kernel, { action: 'scan' });
   }
 
