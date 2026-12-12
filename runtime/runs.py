@@ -444,6 +444,34 @@ def is_secret(name, value):
                                            if SECRET_NAME.search(k) or "TOKEN" in k.upper())))
 
 
+def is_plain(value):
+    """Only literals. The repr of any other object could print fields the secret check never saw."""
+    if type(value) is dict:
+        return all(is_plain(k) and is_plain(v) for k, v in value.items())
+    if type(value) in (list, tuple):
+        return all(map(is_plain, value))
+    return type(value) in (int, float, bool, str, type(None))
+
+
+def code_values(function):
+    """Globals, defaults and closure values used by a function and the functions inside it."""
+    stack, names = [function.__code__], set()
+    while stack:
+        code = stack.pop()
+        names.update(code.co_names)
+        stack.extend(c for c in code.co_consts if isinstance(c, types.CodeType))
+    values = [(n, function.__globals__[n]) for n in names if n in function.__globals__]
+    for name, cell in zip(function.__code__.co_freevars, function.__closure__ or ()):
+        try:
+            values.append((name, cell.cell_contents))
+        except ValueError:
+            pass  # Not assigned yet
+    count = function.__code__.co_argcount
+    defaults = function.__defaults__ or ()
+    values += zip(function.__code__.co_varnames[count - len(defaults):count], defaults)
+    return values + list((function.__kwdefaults__ or {}).items())
+
+
 def local_source(obj):
     """Source of a notebook or project function or class. inspect can't read classes typed in a notebook."""
     try:
@@ -477,13 +505,14 @@ def collect_source(roots):
         if id(obj) in seen or not is_local(obj) or obj.__name__ == "<lambda>" or (outer and outer[-1] != "<locals>"):
             return
         seen.add(id(obj))
+        for member in [obj, *(vars(obj).values() if isinstance(obj, type) else ())]:
+            member = getattr(member, "__func__", member)
+            for function in (member, *(getattr(member, f, None) for f in ("fget", "fset", "fdel"))):
+                if isinstance(function, types.FunctionType):
+                    hidden.update(n for n, v in code_values(function) if is_secret(n, v))
         text = local_source(obj)
         if not text:
             missing.add(obj.__name__)
-            for member in [obj, *(vars(obj).values() if isinstance(obj, type) else ())]:
-                member = getattr(member, "__func__", getattr(member, "fget", member))
-                if isinstance(member, types.FunctionType):
-                    hidden.update(n for n in member.__code__.co_names if is_secret(n, member.__globals__.get(n)))
             return
         text = inspect.cleandoc("\n" + text) if text[:1].isspace() else text
         scope = getattr(obj, "__globals__", None) or vars(sys.modules.get(obj.__module__, types))
@@ -544,7 +573,7 @@ def parts(value):
                 # Check every field, even those too long or private to list, so the warning is complete.
                 if is_secret(key, setting):
                     facts["hidden"].add(prefix + key)
-                elif (not key.startswith("_") and type(setting) in (int, float, bool, str, tuple, list, dict)
+                elif (not key.startswith("_") and setting is not None and is_plain(setting)
                         and len(facts["settings"]) < 200 and len(repr(setting)) < 400):
                     facts["settings"][prefix + key] = setting
         if is_module(obj):

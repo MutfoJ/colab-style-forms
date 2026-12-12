@@ -203,7 +203,18 @@ class RunTests(unittest.TestCase):
         scope = dict(__name__="__main__", SERVICE_TOKEN="another-private-value")
         exec("class Hidden:\n def predict(self, x):\n  return SERVICE_TOKEN", scope)
         self.assertEqual(collect_source([scope["Hidden"]]), ("", {"SERVICE_TOKEN"}))
+        def build(closure_token):
+            class Nested:
+                @property
+                def predict(self):
+                    return lambda x, password="y": [SERVICE_TOKEN for _ in x] + [closure_token]
+            return Nested
+        self.assertEqual(collect_source([build("z" * 20)])[1], {"SERVICE_TOKEN", "closure_token"})
         model = Remote("x")
+        model.configs = [SimpleNamespace(note="unseen-value")]
+        item, = self.transfer("save", dict(model=model), list(scan(dict(model=model))))["items"]
+        with zipfile.ZipFile(self.folder / item["file"]) as archive:
+            self.assertNotIn("unseen-value", archive.read("RELOAD.md").decode())
         model.api_key, model._password, model.blob = None, "y", "hf_" + "b" * 900
         saved = self.transfer("save", dict(model=model), list(scan(dict(model=model))))
         self.assertIn("SERVICE_TOKEN, _password, blob", saved["warnings"][0])
