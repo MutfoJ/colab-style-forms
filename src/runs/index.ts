@@ -216,7 +216,7 @@ export class Runs implements vscode.Disposable {
     this.history?.update();
     this.waitForIdle(nb, pending);
     void vscode.window.showInformationMessage(
-      'Save queued for ' + path.basename(nb.uri.fsPath) + '. Keep the notebook open. Uses previous choices or defaults when execution ends.',
+      'Save queued for ' + path.basename(nb.uri.fsPath) + '. Keep the notebook open. Saves every object found when execution ends.',
       'Cancel queued save',
     ).then(choice => {
       if (choice && this.pending.get(nb) === pending) this.clearQueue(nb);
@@ -284,9 +284,9 @@ export class Runs implements vscode.Disposable {
     if (mode === 'manual' || queued) {
       const previous = this.context.workspaceState.get<Record<string, boolean>>('picks:' + notebookId(nb));
       const key = (i: Candidate) => i.format + ':' + i.name;
-      const choices = picks(items, i => previous?.[key(i)] ?? suggested(i));
+      const choices = picks(items, i => queued || (previous?.[key(i)] ?? suggested(i))); // Nobody is there to choose, so keep everything
       choices.unshift({ label: 'Notebook', kind: vscode.QuickPickItemKind.Separator },
-        { label: 'Plots and text outputs', description: 'PNG, JPEG, text', picked: previous?.outputs ?? true });
+        { label: 'Plots and text outputs', description: 'PNG, JPEG, text', picked: queued || (previous?.outputs ?? true) });
       const picked = queued ? choices.filter(c => c.picked) : await choose(choices,
         'Save run · ' + path.basename(nb.uri.fsPath) + ' · Code and parameters included',
         offline ? 'Snapshot only · ' + offline : discoveryWarnings[0] ?? (items.some(i => i.route)

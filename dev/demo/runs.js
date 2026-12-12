@@ -2,7 +2,7 @@
 (async () => {
   const steps = [
     ['Save during a run', 'Click Save run while training. Keep the notebook open and let the cell finish.', 'Training a classifier', '.actions-bar button:nth-child(3)', 2.8],
-    ['Leave it queued', 'The save uses your previous choices. Click Queued again to cancel.', 'Code + model + outputs', '.actions-bar button:nth-child(3)', 2.4],
+    ['Leave it queued', 'It saves every object found. Click Queued again to cancel.', 'Code + model + outputs', '.actions-bar button:nth-child(3)', 2.4],
     ['Browse History', 'Open a run to see its objects, parameters and plots. Give important runs a name.', 'classifier · 3 neighbors', '.heading', 2.8],
     ['Check the result', 'Preview the output and check the parameters before choosing a model.', 'neighbors = 3', '.preview', 3],
     ['Restore a model', 'Start a Python kernel. Select Restore, choose the saved objects and confirm.', 'classifier.predict([[7]])', '.actions .primary', 3.2],

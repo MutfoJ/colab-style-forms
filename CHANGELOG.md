@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- A save queued while cells are running now keeps every object found, not only your previous choices.
+
 ## 0.5.3
 
 - Find keys and folder names that come right after a line break in printed JSON before sharing.

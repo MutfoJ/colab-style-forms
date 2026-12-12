@@ -66,7 +66,7 @@ item to select its whole group. It suggests supported models and training state.
 uses types and available state, so check which models you want to keep. A built model may still be untrained.
 
 **Still running?** Click **Save run** once to queue a save. Keep VS Code and the notebook open. When the kernel
-settles, the extension uses your previous choices, with defaults for newly detected variables. Click **Queued**
+settles, the extension saves everything it finds: models, tables, arrays, numbers and outputs. Click **Queued**
 to cancel. For unattended saves, grant Jupyter access during a first manual save before stepping away. If a
 cell fails or is interrupted, the extension tries to keep a **Partial run** with whatever is available.
 
