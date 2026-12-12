@@ -425,14 +425,14 @@ exec(LOADER, globals())
 CODE_LIMIT = 1024**3
 
 
-SECRET_NAME = re.compile(r"secret|passw|credential|api_?key|access_?key|private_?key|auth(?!or)", re.I)
-SECRET_VALUE = re.compile(r"(sk-|hf_|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|AIza|eyJ)[\w.-]{12,}|-----BEGIN |://[^/\s:@]+:[^/\s@]+@")
+SECRET_NAME = re.compile(r"secret|passw|pwd|pass_?(phrase|code)|credential|api_?key|access_?key|private_?key|auth(?!or)", re.I)
+SECRET_VALUE = re.compile(r"(sk-|[sr]k_(live|test)_|hf_|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|AIza|eyJ)[\w.-]{12,}|-----BEGIN |://[^/\s:@]*:[^/\s@]+@")
 
 
 def is_secret(name, value):
     """Runtime secrets must not reach the readable files. Numbers such as max_tokens are fine."""
     if type(value) is dict:
-        return any(is_secret(str(k), v) for k, v in value.items())
+        return any(is_secret(f"{name}.{k}", v) or is_secret("", k) for k, v in value.items())
     if type(value) in (list, tuple, set):
         return any(is_secret(name, v) for v in value)
     if type(value) not in (str, bytes) or not value:
@@ -480,6 +480,10 @@ def collect_source(roots):
         text = local_source(obj)
         if not text:
             missing.add(obj.__name__)
+            for member in [obj, *(vars(obj).values() if isinstance(obj, type) else ())]:
+                member = getattr(member, "__func__", getattr(member, "fget", member))
+                if isinstance(member, types.FunctionType):
+                    hidden.update(n for n in member.__code__.co_names if is_secret(n, member.__globals__.get(n)))
             return
         text = inspect.cleandoc("\n" + text) if text[:1].isspace() else text
         scope = getattr(obj, "__globals__", None) or vars(sys.modules.get(obj.__module__, types))
@@ -537,12 +541,12 @@ def parts(value):
         if is_local(type(obj)):
             classes.append(type(obj))
             for key, setting in (fields(obj) or {}).items():
-                if (not key.startswith("_") and type(setting) in (int, float, bool, str, tuple, list, dict)
+                # Check every field, even those too long or private to list, so the warning is complete.
+                if is_secret(key, setting):
+                    facts["hidden"].add(prefix + key)
+                elif (not key.startswith("_") and type(setting) in (int, float, bool, str, tuple, list, dict)
                         and len(facts["settings"]) < 200 and len(repr(setting)) < 400):
-                    if is_secret(key, setting):
-                        facts["hidden"].add(prefix + key)
-                    else:
-                        facts["settings"][prefix + key] = setting
+                    facts["settings"][prefix + key] = setting
         if is_module(obj):
             if len(facts["layers"]) < 20:
                 facts["layers"][name] = repr(obj)[:20000]

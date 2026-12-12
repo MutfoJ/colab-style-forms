@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
-from runs import run, scan
+from runs import collect_source, is_secret, run, scan
 
 
 SERVICE_TOKEN = "-".join(["another", "private-value"])  # Built at run time, so it is not in the source
@@ -192,6 +192,21 @@ class RunTests(unittest.TestCase):
             self.assertIn("class Wrapper", archive.read("source.py").decode())
             self.assertIn("net.weight", archive.read("RELOAD.md").decode())
             self.assertLess(archive.getinfo("weights.pt").file_size, 3500)
+
+    def test_secret_detection(self):
+        for name, value in (("CREDENTIALS", {"user": "x"}), ("db_pwd", "x"), ("passphrase", "x"), ("cfg", {"api_key": "x"}),
+                            ("cache", "redis://:word@host"), ("pay", "sk_" + "live_" + "a" * 20), ("env", {"hf_" + "a" * 20: 1})):
+            self.assertTrue(is_secret(name, value), name)
+        for name, value in (("max_tokens", 50), ("author", "Ada"), ("pad_token", "<pad>"), ("url", "https://example.com"),
+                            ("layers", [1, 2]), ("monkey", "banana"), ("activation", "relu")):
+            self.assertFalse(is_secret(name, value), name)
+        scope = dict(__name__="__main__", SERVICE_TOKEN="another-private-value")
+        exec("class Hidden:\n def predict(self, x):\n  return SERVICE_TOKEN", scope)
+        self.assertEqual(collect_source([scope["Hidden"]]), ("", {"SERVICE_TOKEN"}))
+        model = Remote("x")
+        model.api_key, model._password, model.blob = None, "y", "hf_" + "b" * 900
+        saved = self.transfer("save", dict(model=model), list(scan(dict(model=model))))
+        self.assertIn("SERVICE_TOKEN, _password, blob", saved["warnings"][0])
 
     def test_secrets_stay_out_of_readable_files(self):
         saved = self.transfer("save", dict(model=Remote("t0p-private-value")), [
