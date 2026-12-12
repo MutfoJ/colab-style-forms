@@ -2,19 +2,33 @@
 
 <img src="media/icon.png" width="84" height="84" align="right" alt="Colab-Style Forms icon">
 
-**Turn Colab `# @param` lines into interactive forms in VS Code.** Adjust a slider to update the Python
-source, organize long cells into folding sections, and keep trained models and plots in **Saved Runs**.
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install-0078D4)](https://marketplace.visualstudio.com/items?itemName=DFV.colab-style-forms)
+[![Latest GitHub release](https://img.shields.io/github/v/release/MutfoJ/colab-style-forms?label=release)](https://github.com/MutfoJ/colab-style-forms/releases/latest)
+[![MIT license](https://img.shields.io/badge/license-MIT-18794e)](https://github.com/MutfoJ/colab-style-forms/blob/main/LICENSE)
 
-[Get started](#get-started) · [Saved Runs](#saved-runs) · [Syntax](#syntax-reference-colab-compatible) · [Settings](#settings) · [FAQ](#faq)
+**Edit notebook parameters in a form. Keep the results when the kernel stops.**
+
+Turn Colab `# @param` lines into sliders, switches and dropdowns beside your Python notebook in VS Code.
+Train on a Colab GPU, save the model to your project, then check its predictions on a local CPU.
+
+[Get started](#get-started) · [Saved Runs](#saved-runs) · [Colab to CPU](#from-a-colab-gpu-to-a-local-cpu) · [Supported objects](#what-gets-saved) · [Syntax](#syntax-reference-colab-compatible) · [Settings](#settings) · [Troubleshooting](#troubleshooting)
 
 ![Dragging a slider updates the notebook source and plot in the wave explorer demo](images/demo.gif)
 
-[Watch the MP4](images/demo.mp4) · [Browse the source](https://github.com/MutfoJ/colab-style-forms)
+| What you want to do | Where to start |
+|---|---|
+| Tune a notebook | [Forms panel](#the-forms-panel) · Fold sections, change values and run or stop individual cells. |
+| Keep a trained model | [Save run](#save-a-run) · Select models and data, or queue the save while a cell runs. |
+| Continue training | [Checkpoints](#automatic-checkpoints) · Keep the last three automatic saves and name the ones you want to retain. |
+| Send someone the results | [Share](#share-a-run) · Export a ZIP with an offline report, notebook and saved objects. |
+| Ask an AI to reuse a result | [Copy paths](#give-an-ai-assistant-the-right-run) · Give a workspace assistant the manifests for matching runs. |
+
+[Watch the MP4](images/demo.mp4) · [Download the VSIX](https://github.com/MutfoJ/colab-style-forms/releases/latest) · [Browse the source](https://github.com/MutfoJ/colab-style-forms)
 
 ## Get started
 
 1. Install [Colab-Style Forms](https://marketplace.visualstudio.com/items?itemName=DFV.colab-style-forms) and [Jupyter](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter) in VS Code 1.106 or later.
-2. Open a Python `.ipynb` and choose **Forms → Open Forms Panel** in the notebook toolbar. Or run **Colab Forms: See Demo** from the Command Palette.
+2. Open a Python `.ipynb` and choose **Forms → Open Forms Panel** in the notebook toolbar. To try a working example first, open the Command Palette and run **Colab Forms: See Demo**.
 3. Paste the example below into a code cell. Move **epochs** and watch the value change in your code. Fold **Optimizer** to hide just that group.
 
 ```python
@@ -36,7 +50,7 @@ and drag **amplitude** in **Live wave explorer**.
 
 ### Side-by-side layout
 
-**Colab Forms** has its own tab beside Chat in the **Secondary Side Bar**, on the right in VS Code’s default
+We recommend keeping **Colab Forms** beside Chat in the **Secondary Side Bar**, on the right in VS Code’s default
 layout. This keeps the notebook, its outputs, and Explorer in view. You can show the sidebar via
 **View → Appearance → Secondary Side Bar**. VS Code remembers any view moves you make.
 [VS Code layout guide](https://code.visualstudio.com/docs/configure/custom-layout#_secondary-side-bar)
@@ -47,11 +61,11 @@ divider for a half-and-half layout.
 
 ## Saved Runs
 
-![Queue a save, check the classifier output in History, restore the model or copy matching paths](images/runs.gif)
+![Save a classifier, restart the kernel, restore the model from History and verify the same prediction](images/runs.gif)
 
 **Try it in the demo.** Run **Save a classifier** with scikit-learn installed. Click **Save run**, keep
 `classifier` checked and press **Enter**. In a fresh kernel, run an import cell, choose **History → Restore**
-and confirm the selected object. Run `classifier.predict([[7]])` to check the restored model.
+and confirm the selected object. Run `print(classifier.predict([[7]]))`. The demo should print `['high']` again.
 
 ### Save a run
 
@@ -101,12 +115,12 @@ The files inside depend on the model and which parts could be exported.
 
 - **In VS Code**, start a fresh Python kernel with an import cell, then choose **History → Restore**.
   Leave the model variable empty to load the saved copy. Optimizers, schedulers and weights-only exports need setup.
-- **In Python**, extract `load_model.py` and run `from load_model import load; model = load("object-0.zip")`.
+- **In Python**, find the model’s ZIP filename in `manifest.json`. Extract `load_model.py` beside the ZIP, import `load` from `load_model` and call it with that filename.
 - **On another Python version**, for example a Colab model on your computer, the loader takes the classes from `source.py`.
 - **After a library upgrade**, if the copy no longer loads, install the versions listed in `RELOAD.md`, or rebuild the model from `source.py` and `weights.pt`.
 
-A model trained on a GPU also loads on a computer without one. If an object can’t be copied whole, for example
-because it holds an open file, you still get its weights and code, and the save shows a warning. The ready-to-use
+Supported PyTorch models can load on a CPU when a GPU is unavailable. If an object holds an open file or other
+state that cannot be copied, check the run’s warnings to see which parts were saved. The ready-to-use
 copy needs `cloudpickle` in the kernel, which scikit-learn already brings through Joblib. Objects over 1 GB besides
 a network’s own weights are not copied. Keep large datasets out of your model objects.
 
@@ -137,6 +151,39 @@ Queued saves and automatic checkpoints use the same connection. Large models can
 Keep the runtime connected until the transfer finishes. If a provider blocks helper code or its output,
 you can still save the notebook source, form values and available cell outputs. Live variables require
 kernel access. This workflow runs inside VS Code and does not require mounting Google Drive.
+
+### From a Colab GPU to a local CPU
+
+Try this in a saved test notebook in VS Code. Choose **Select Kernel → Colab → New Colab Server**
+and select a GPU if available. A CPU runtime also works. Run the following cell once.
+
+```python
+import torch
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model = torch.nn.Linear(1, 1, bias=False, device=device)
+with torch.no_grad():
+    model.weight.zero_()
+
+x = torch.tensor([[1.0]], device=device)
+optimizer = torch.optim.SGD(model.parameters(), lr=0.5)
+(model(x) - 3.0).square().mean().backward()
+optimizer.step()
+print(model(7 * x).item())  # 21.0
+```
+
+1. Click **Save run**, select only `model` and wait for the save to finish. Save the notebook too.
+2. Switch to a fresh local Python kernel with PyTorch installed. Run **only** `import torch` in a new cell.
+3. Choose **History → Restore**, select `model` and confirm. Run the check below in a separate cell.
+
+```python
+with torch.no_grad():
+    prediction = model(torch.tensor([[7.0]])).item()
+assert prediction == 21.0
+print(model.weight.device, prediction)  # cpu 21.0
+```
+
+Seeing `cpu 21.0` confirms that the saved weights reproduce the prediction on your computer.
 
 ### Browse and restore
 
@@ -203,12 +250,17 @@ worker processes and arbitrary callbacks still need custom checkpoints.
 
 | Object | Storage and restore |
 |---|---|
-| PyTorch models and notebook classes with `predict` | `.zip` with weights, source and a ready-to-use copy. If a matching model already exists, only its weights are replaced. Plain stacks of linear layers use a `.pt` state dictionary. |
+| PyTorch networks | Supported linear stacks use `.pt`. Custom networks use a model ZIP with available weights, source and reload instructions. Existing networks must pass compatibility checks. |
+| Nested models and custom estimators | Public fields, lists, tuples and dictionaries are searched. A notebook class with `predict` can be saved as a model ZIP along with its preprocessing state. |
+| PyTorch tensors and state dictionaries | `.pt` with `weights_only=True` on load. Recreate the network to apply a standalone state dictionary. |
 | PyTorch optimizers, schedulers and scalers | `.pt` state dictionaries with `weights_only=True` on load. Run their setup cell first. |
 | LightGBM, CatBoost and other models with `predict` | `.zip` with a ready-to-use copy. Use matching library versions. |
+| Fitted statsmodels results | Model ZIP for supported results including OLS, logit, GLM and ARIMA. Use a matching statsmodels version. |
 | Keras models, including supported TensorFlow/Keras models | `.keras` with optimizer state when available. Models with custom layers also include the layer code. Keras history restores as a metrics dictionary. |
 | Fitted scikit-learn estimators and pipelines | `.skops` when installed, otherwise a `.zip` like the models above. Pipelines with notebook classes include their code. Use matching library versions. |
-| Common XGBoost estimators | Native `.ubj` booster and the estimator class name. |
+| XGBoost estimators and native boosters | Native `.ubj`. Use a compatible XGBoost version at least as recent as the one that saved the model. |
+| Training history and progress | JSON for supported numeric lists, metric dictionaries and counters such as `next_epoch`. |
+| Random generators | JSON for supported [random streams and NumPy generators](#stop-and-resume-a-training-loop). |
 | pandas DataFrames | Parquet when an engine is available, otherwise CSV with an index. CSV can change types. |
 | NumPy arrays and numbers | `.npy` without pickle for non-object arrays. Python numbers and booleans use JSON. |
 | Notebook source and output | Current source in `source.ipynb` and separate PNG, JPEG, HTML table and text files. Outputs are capped at 64 MB and 1,000 items per run. |
@@ -336,6 +388,19 @@ still understood, but you don't need it.
 Click the **Panel settings** gear beside the notebook name to adjust these settings.
 
 ---
+
+## Troubleshooting
+
+| What you see | What to check |
+|---|---|
+| No variables in **Save run** | Run a Python cell in the selected kernel, wait for it to finish and allow Jupyter kernel access. Source and outputs can still be saved without live variables. |
+| A nested model is missing | Assign it to a public variable, for example `model = study.final["nn"].net`, then save again. Discovery stops at eight levels and 600 supported objects. |
+| **Partial run** | Expand the run and review warnings and saved objects. A later cell error can mark a queued save as partial even when the model was saved successfully. |
+| Transfer expired | Reconnect and start the transfer again. If the runtime was deleted, restore a completed local checkpoint. |
+| Architecture mismatch | Open a fresh kernel, import the required packages and restore the bundled model before defining a replacement. For weights-only files, follow `RELOAD.md`. |
+| History looks empty | Check the workspace folder, clear the search and select **All notebooks**. Save the notebook after its first capture to keep the run ID. |
+
+Still stuck? [Report an issue](https://github.com/MutfoJ/colab-style-forms/issues) with your VS Code, extension and Python versions and a minimal example. Remove private data first.
 
 ## FAQ
 

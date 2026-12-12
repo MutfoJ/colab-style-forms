@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Refresh the Marketplace overview, GitHub README and Saved Runs walkthrough.
+- Add a Colab-to-CPU example, model format guide and troubleshooting tips. Extension behavior is unchanged from 0.6.0.
+
 ## 0.6.0
 
 - Check custom PyTorch code and layer structure before replacing weights, even when tensor shapes match.
